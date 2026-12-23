@@ -884,7 +884,7 @@ function buildHistoricalFiguresHTML(matches, onchangeFunc) {
     html += buildCategoryBreakdownHTML(match);
 
     html += '<div style="margin-top: 15px; text-align: center;">';
-    html += '<button onclick="showComparisonModal(\'' + f.id + '\')" style="padding: 8px 20px; background: var(--accent); color: white; border: none; border-radius: 4px; cursor: pointer; font-family: \'Source Serif 4\', Georgia, serif; font-size: 0.9em; font-weight: 600;">Compare Details</button>';
+    html += '<button class="btn-accent" onclick="showComparisonModal(\'' + f.id + '\')" style="padding: 8px 20px; border: none; border-radius: 4px; font-family: \'Source Serif 4\', Georgia, serif; font-size: 0.9em; font-weight: 600;">Compare Details</button>';
     html += '</div>';
     html += '<div style="margin-top: 10px; font-size: 0.85em; color: var(--text-light);">';
     html += 'Compared ' + match.comparedPolicies.length + ' policies · ' + match.agreements + ' agreements · ' + match.disagreements + ' disagreements';
@@ -912,7 +912,8 @@ function showComparisonModal(figureId) {
 
   const closeBtn = document.createElement('button');
   closeBtn.innerHTML = '×';
-  closeBtn.style.cssText = 'position: absolute; top: 15px; right: 15px; background: none; border: none; font-size: 2em; cursor: pointer; color: var(--text); font-weight: bold; line-height: 1;';
+  closeBtn.className = 'btn-close';
+  closeBtn.style.cssText = 'position: absolute; top: 15px; right: 15px; border: none; font-size: 2em; font-weight: bold; line-height: 1;';
   closeBtn.onclick = () => document.body.removeChild(modal);
   modalContent.appendChild(closeBtn);
 
@@ -985,7 +986,7 @@ function showComparisonModal(figureId) {
   const footer = document.createElement('div');
   footer.style.cssText = 'margin-top: 20px; padding-top: 15px; border-top: 2px solid var(--border-light); text-align: center;';
   footer.innerHTML = '<p style="font-size: 0.85em; color: var(--text-light); font-style: italic;">This comparison shows policy positions, not moral character or historical context.</p>' +
-    '<button onclick="document.body.removeChild(document.getElementById(\'comparison-modal\'))" style="margin-top: 10px; padding: 10px 30px; background: var(--border); color: var(--bg); border: none; border-radius: 4px; cursor: pointer; font-family: \'Playfair Display\', Georgia, serif; font-size: 1em; font-weight: 600;">Close</button>';
+    '<button class="btn-fill" onclick="document.body.removeChild(document.getElementById(\'comparison-modal\'))" style="margin-top: 10px; padding: 10px 30px; border: none; border-radius: 4px; font-family: \'Playfair Display\', Georgia, serif; font-size: 1em; font-weight: 600;">Close</button>';
   modalContent.appendChild(footer);
   modal.appendChild(modalContent);
   document.body.appendChild(modal);

@@ -1,0 +1,58 @@
+/* Hover, selection and focus styles for every page. The colors come from theme.js. */
+
+/* Text selected with the cursor */
+::selection { background: var(--highlight); color: var(--text); }
+
+/* Tooltips aren't part of the text, so selecting a question skips them */
+.tooltip-wrap { user-select: none; -webkit-user-select: none; }
+
+/* Native controls */
+:root { accent-color: var(--accent); }
+input, textarea { caret-color: var(--accent); }
+
+/* Keyboard focus */
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.top-nav a:focus-visible { outline-color: var(--on-fill); outline-offset: -4px; }
+.toggle input:focus-visible + .toggle-slider { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Navigation */
+.top-nav a { color: var(--on-fill); transition: background 0.2s, color 0.2s; }
+.top-nav a.active { background: var(--hover); color: var(--on-hover); }
+
+/* Button types. Dark buttons turn to the accent color on hover, buttons that
+   already have a color turn to another shade of it. */
+.btn, .btn-fill { background: var(--border); color: var(--on-fill); }
+.btn-accent { background: var(--accent); color: white; }
+.btn-quiet { background: var(--border-light); color: var(--text); }
+.btn-view { background: var(--cat-governance); color: white; }
+.btn-edit { background: var(--cat-economy); color: white; }
+.btn, .btn-fill, .btn-accent, .btn-quiet, .btn-close { cursor: pointer; transition: background 0.2s, color 0.2s, border-color 0.2s; }
+.btn-close { background: none; color: var(--text); }
+
+/* Chosen answers */
+.option.selected { border-color: var(--accent); background: var(--row-selected); box-shadow: inset 4px 0 0 var(--accent); }
+
+/* Only for devices with a real pointer: on touch screens, hover styles stay on
+   after a tap and look like a selection. */
+@media (hover: hover) {
+  .top-nav a:hover,
+  .btn:hover, .btn-fill:hover, .btn-quiet:hover,
+  .btn-nav:not(:disabled):hover,
+  .abstain-dropdown-trigger:hover { background: var(--hover); color: var(--on-hover); }
+  .btn-fill:hover, .btn-nav:not(:disabled):hover { border-color: var(--hover); }
+
+  .btn-accent:hover { background: var(--accent-hover); color: white; }
+  .btn-view:hover { background: color-mix(in srgb, var(--cat-governance) 80%, var(--shade)); color: white; }
+  .btn-edit:hover { background: color-mix(in srgb, var(--cat-economy) 80%, var(--shade)); color: white; }
+  .btn-close:hover { color: var(--accent); }
+
+  .option:not(.selected):not(.disabled):hover { border-color: var(--text-light); background: var(--row-hover); }
+  .option-multi:not(.selected):not(.disabled):hover::before { border-color: var(--text-light); }
+  .policy-card-header:hover,
+  .abstain-dropdown-item:not(.abstained):hover { background: var(--row-hover); }
+
+  .theme-card:not(.active):hover,
+  .font-option:not(:has(input:checked)):hover,
+  select:hover { border-color: var(--text-light) !important; }
+  .toggle:hover .toggle-slider { box-shadow: 0 0 0 2px var(--text-light); }
+}

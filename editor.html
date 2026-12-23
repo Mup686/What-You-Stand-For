@@ -4,9 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Saved Results — What You Stand For</title>
-<script>
-(function(){var t={sepia:{'--bg':'#f5f0e8','--text':'#1a1a1a','--text-light':'#4a4a4a','--accent':'#8b0000','--border':'#2a2a2a','--border-light':'#c0b8a8','--card-bg':'#faf8f4','--cat-governance':'#1a3a5c','--cat-economy':'#2d5016','--cat-world':'#5c3a1a','--cat-culture':'#4a1a5c'},dark:{'--bg':'#1a1215','--text':'#e8e0d8','--text-light':'#a09890','--accent':'#c0392b','--border':'#4a2a30','--border-light':'#4a3a3e','--card-bg':'#2a1e22','--cat-governance':'#4a7ab0','--cat-economy':'#5a9a3a','--cat-world':'#b07a3a','--cat-culture':'#9a5ab0'},cold:{'--bg':'#e8ecf0','--text':'#1a2030','--text-light':'#4a5568','--accent':'#2c5282','--border':'#2d3748','--border-light':'#a0aec0','--card-bg':'#f0f4f8','--cat-governance':'#2c5282','--cat-economy':'#2a6b3a','--cat-world':'#7a5a2a','--cat-culture':'#5a3a7a'},ink:{'--bg':'#fafaf5','--text':'#111','--text-light':'#555','--accent':'#000','--border':'#111','--border-light':'#ccc','--card-bg':'#fff','--cat-governance':'#003366','--cat-economy':'#006633','--cat-world':'#663300','--cat-culture':'#660033'},rosewood:{'--bg':'#f5ebe0','--text':'#2a1a1e','--text-light':'#6b4a52','--accent':'#6b3a4a','--border':'#3a2228','--border-light':'#c8a8b0','--card-bg':'#faf2ee','--cat-governance':'#3a4a6b','--cat-economy':'#3a6b3a','--cat-world':'#6b4a2a','--cat-culture':'#6b2a5a'},lavender:{'--bg':'#f0eaf5','--text':'#2a2535','--text-light':'#5a5068','--accent':'#8e7aa0','--border':'#2a2535','--border-light':'#b8a8c8','--card-bg':'#f8f4fa','--cat-governance':'#3a5a8c','--cat-economy':'#3a6a2a','--cat-world':'#7a4a1a','--cat-culture':'#6a3a8c'},telegraph:{'--bg':'#d9cdb4','--text':'#2a2e24','--text-light':'#5c6b4f','--accent':'#5c6b4f','--border':'#2a2e24','--border-light':'#a89e88','--card-bg':'#e4dac4','--cat-governance':'#3a5a3a','--cat-economy':'#4a6a2a','--cat-world':'#6a5a2a','--cat-culture':'#5a3a5a'},forest:{'--bg':'#f0ead6','--text':'#1a2e24','--text-light':'#4a6a5a','--accent':'#2d4a3e','--border':'#1a2e24','--border-light':'#b0c4a8','--card-bg':'#f5f0e0','--cat-governance':'#1a4a5c','--cat-economy':'#2d6b16','--cat-world':'#5c4a1a','--cat-culture':'#4a1a4a'},sandstone:{'--bg':'#d4c5a9','--text':'#2e1f0f','--text-light':'#6a5a3a','--accent':'#8b4513','--border':'#2e1f0f','--border-light':'#b0a080','--card-bg':'#e0d4b8','--cat-governance':'#4a3a6b','--cat-economy':'#4a6b2a','--cat-world':'#8b4513','--cat-culture':'#6b2a4a'}};var n=localStorage.getItem('politicalSpectrumTheme')||'sepia';if(t[n]){var r=document.documentElement.style;Object.entries(t[n]).forEach(function(e){r.setProperty(e[0],e[1])})}})();
-</script>
+<script src="theme.js"></script>
 <script>
 (function(){try{var s=JSON.parse(localStorage.getItem('politicalSpectrumSettings')||'{}');var css='';if(s.boldText){css+='body,body *{font-weight:700!important}'}var f={arial:'Arial,sans-serif',helvetica:'Helvetica,Arial,sans-serif',verdana:'Verdana,Geneva,sans-serif',atkinson:"'Atkinson Hyperlegible',sans-serif"};if(s.fontFamily&&f[s.fontFamily]){css+='body,body *,body h1,body h2,body h3,body h4{font-family:'+f[s.fontFamily]+'!important}';if(s.fontFamily==='atkinson'){var l=document.createElement('link');l.rel='stylesheet';l.href='https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap';document.head.appendChild(l)}}if(css){var st=document.createElement('style');st.textContent=css;document.head.appendChild(st)}}catch(e){}})();
 </script>
@@ -942,8 +940,7 @@ function saveProfilesToStorage() {
   .top-nav { background: var(--border); border-bottom: 2px solid var(--accent); padding: 0; position: sticky; top: 0; z-index: 1000; }
   .top-nav ul { list-style: none; display: flex; justify-content: center; max-width: 780px; margin: 0 auto; }
   .top-nav li { flex: 1; text-align: center; }
-  .top-nav a { display: block; padding: 12px 10px; color: var(--bg); text-decoration: none; font-family: 'Playfair Display', Georgia, serif; font-size: 0.85em; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; transition: background 0.2s; }
-  .top-nav a:hover, .top-nav a.active { background: var(--accent); }
+  .top-nav a { display: block; padding: 12px 10px; text-decoration: none; font-family: 'Playfair Display', Georgia, serif; font-size: 0.85em; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; }
 
   .container { max-width: 780px; margin: 0 auto; padding: 20px; }
 
@@ -959,19 +956,8 @@ function saveProfilesToStorage() {
   .profile-card .profile-count { font-size: 0.8em; color: var(--text-light); }
   .profile-card .profile-actions { display: flex; gap: 8px; }
 
-  .btn { font-family: 'Playfair Display', Georgia, serif; font-size: 0.9em; font-weight: 700; padding: 8px 20px; border: none; cursor: pointer; letter-spacing: 1px; text-transform: uppercase; transition: all 0.2s; display: inline-block; text-decoration: none; }
-  .btn-view { background: var(--cat-governance); color: white; }
-  .btn-view:hover { background: var(--accent); }
-  .btn-export { background: var(--accent); color: white; }
-  .btn-export:hover { background: #600; }
-  .btn-edit { background: var(--cat-economy); color: white; }
-  .btn-edit:hover { background: var(--accent); }
-  .btn-delete { background: var(--border-light); color: var(--text); }
-  .btn-delete:hover { background: var(--accent); color: white; }
-  .btn-back { background: var(--border); color: var(--bg); }
-  .btn-back:hover { background: var(--accent); }
-  .btn-import { background: var(--border); color: var(--bg); font-size: 1em; padding: 12px 35px; }
-  .btn-import:hover { background: var(--accent); }
+  .btn { font-family: 'Playfair Display', Georgia, serif; font-size: 0.9em; font-weight: 700; padding: 8px 20px; border: none; letter-spacing: 1px; text-transform: uppercase; display: inline-block; text-decoration: none; }
+  .btn-import { font-size: 1em; padding: 12px 35px; }
 
   .import-section { text-align: center; margin: 20px 0 30px; padding-top: 15px; border-top: 1px solid var(--border-light); }
   .import-section input[type="file"] { display: none; }
@@ -979,7 +965,6 @@ function saveProfilesToStorage() {
   .empty-state { text-align: center; padding: 60px 20px; color: var(--text-light); }
   .empty-state h2 { font-family: 'Playfair Display', Georgia, serif; font-size: 1.5em; margin-bottom: 10px; color: var(--text); }
   .empty-state p { font-style: italic; margin-bottom: 20px; }
-  .empty-state a { color: var(--accent); }
 
   /* RESULTS DISPLAY */
   .results-header { text-align: center; margin-bottom: 35px; }
@@ -999,9 +984,8 @@ function saveProfilesToStorage() {
   .results-category-body { padding: 10px 20px 20px; }
   .results-subcategory { margin-top: 15px; }
   .results-subcategory-title { font-family: 'Playfair Display', Georgia, serif; font-size: 1.05em; font-weight: 700; margin-bottom: 8px; padding-bottom: 4px; border-bottom: 1px solid var(--border-light); }
-  .policy-card { border: 1px solid var(--border-light); margin-bottom: 8px; background: white; }
-  .policy-card-header { display: flex; align-items: center; padding: 10px 14px; cursor: pointer; user-select: none; gap: 12px; }
-  .policy-card-header:hover { background: #f9f7f3; }
+  .policy-card { border: 1px solid var(--border-light); margin-bottom: 8px; background: var(--card-bg); }
+  .policy-card-header { display: flex; align-items: center; padding: 10px 14px; cursor: pointer; user-select: none; gap: 12px; transition: background 0.2s; }
   .policy-symbol { font-size: 1.3em; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; border: 1px solid var(--border-light); border-radius: 50%; background: var(--bg); }
   .policy-name { flex: 1; font-weight: 600; font-size: 0.95em; }
   .policy-arrow { font-size: 0.8em; transition: transform 0.2s; color: var(--text-light); }
@@ -1013,7 +997,7 @@ function saveProfilesToStorage() {
   .view-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
   .compare-section { border: 2px dashed var(--border-light); padding: 20px; margin-bottom: 30px; background: var(--card-bg); text-align: center; }
   .compare-section h3 { font-family: 'Playfair Display', Georgia, serif; margin-bottom: 10px; }
-  .compare-select { font-family: 'Source Serif 4', Georgia, serif; font-size: 1em; padding: 8px 12px; border: 1px solid var(--border-light); margin: 0 5px; }
+  .compare-select { font-family: 'Source Serif 4', Georgia, serif; font-size: 1em; padding: 8px 12px; border: 1px solid var(--border-light); background: var(--bg); color: var(--text); cursor: pointer; margin: 0 5px; }
 
   /* COMPACT RESULTS FOR IMAGE */
   #compact-results {
@@ -1045,6 +1029,7 @@ function saveProfilesToStorage() {
     .container { padding: 15px; }
   }
 </style>
+<link rel="stylesheet" href="theme.css">
 </head>
 <body>
 
@@ -1078,8 +1063,8 @@ function saveProfilesToStorage() {
   <!-- DETAIL VIEW -->
   <div id="detail-view" style="display: none;">
     <div class="view-header">
-      <button class="btn btn-back" onclick="showListView()">&#8592; Back to List</button>
-      <button class="btn btn-delete" id="detail-delete-btn">Delete</button>
+      <button class="btn" onclick="showListView()">&#8592; Back to List</button>
+      <button class="btn btn-quiet" id="detail-delete-btn">Delete</button>
     </div>
     <div id="detail-content"></div>
   </div>
@@ -1087,7 +1072,7 @@ function saveProfilesToStorage() {
   <!-- COMPARE VIEW -->
   <div id="compare-view" style="display: none;">
     <div class="view-header">
-      <button class="btn btn-back" onclick="showListView()">&#8592; Back to List</button>
+      <button class="btn" onclick="showListView()">&#8592; Back to List</button>
     </div>
     <div id="compare-content"></div>
   </div>
@@ -1164,7 +1149,7 @@ function renderList() {
       const position = describeQuizPosition(profile, questions);
       const currentQ = position ? ` (${position})` : '';
       html += `
-        <div class="profile-card" style="border-left: 4px solid var(--accent); background: rgba(139, 0, 0, 0.05);">
+        <div class="profile-card" style="border-left: 4px solid var(--accent); background: var(--row-selected);">
           <div class="profile-info">
             <div class="profile-name">${escapeHtml(profile.label)}${currentQ}</div>
             <div class="profile-date">${formatDate(profile.timestamp)}</div>
@@ -1172,9 +1157,9 @@ function renderList() {
             <div class="profile-status" style="color: var(--accent); font-weight: 600; font-size: 0.85em; margin-top: 5px;">⚠️ In Progress - Not yet completed</div>
           </div>
           <div class="profile-actions">
-            <button class="btn btn-export" onclick="exportProfile(${originalIndex})">Export</button>
+            <button class="btn btn-accent" onclick="exportProfile(${originalIndex})">Export</button>
             <button class="btn btn-edit" onclick="editProfile(${originalIndex})">Edit</button>
-            <button class="btn btn-delete" onclick="deleteProfile(${originalIndex})">Delete</button>
+            <button class="btn btn-quiet" onclick="deleteProfile(${originalIndex})">Delete</button>
           </div>
         </div>`;
     });
@@ -1198,10 +1183,10 @@ function renderList() {
             <div class="profile-count">${policyCount} policies selected</div>
           </div>
           <div class="profile-actions">
-            <button class="btn btn-export" onclick="exportProfile(${originalIndex})">Export</button>
+            <button class="btn btn-accent" onclick="exportProfile(${originalIndex})">Export</button>
             <button class="btn btn-view" onclick="viewProfile(${originalIndex})">View</button>
             <button class="btn btn-edit" onclick="editProfile(${originalIndex})">Edit</button>
-            <button class="btn btn-delete" onclick="deleteProfile(${originalIndex})">Delete</button>
+            <button class="btn btn-quiet" onclick="deleteProfile(${originalIndex})">Delete</button>
           </div>
         </div>`;
     });

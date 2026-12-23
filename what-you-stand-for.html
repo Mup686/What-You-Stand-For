@@ -4,9 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>What You Stand For Quiz</title>
-<script>
-(function(){var t={sepia:{'--bg':'#f5f0e8','--text':'#1a1a1a','--text-light':'#4a4a4a','--accent':'#8b0000','--border':'#2a2a2a','--border-light':'#c0b8a8','--card-bg':'#faf8f4','--cat-governance':'#1a3a5c','--cat-economy':'#2d5016','--cat-world':'#5c3a1a','--cat-culture':'#4a1a5c'},dark:{'--bg':'#1a1215','--text':'#e8e0d8','--text-light':'#a09890','--accent':'#c0392b','--border':'#4a2a30','--border-light':'#4a3a3e','--card-bg':'#2a1e22','--cat-governance':'#4a7ab0','--cat-economy':'#5a9a3a','--cat-world':'#b07a3a','--cat-culture':'#9a5ab0'},cold:{'--bg':'#e8ecf0','--text':'#1a2030','--text-light':'#4a5568','--accent':'#2c5282','--border':'#2d3748','--border-light':'#a0aec0','--card-bg':'#f0f4f8','--cat-governance':'#2c5282','--cat-economy':'#2a6b3a','--cat-world':'#7a5a2a','--cat-culture':'#5a3a7a'},ink:{'--bg':'#fafaf5','--text':'#111','--text-light':'#555','--accent':'#000','--border':'#111','--border-light':'#ccc','--card-bg':'#fff','--cat-governance':'#003366','--cat-economy':'#006633','--cat-world':'#663300','--cat-culture':'#660033'},rosewood:{'--bg':'#f5ebe0','--text':'#2a1a1e','--text-light':'#6b4a52','--accent':'#6b3a4a','--border':'#3a2228','--border-light':'#c8a8b0','--card-bg':'#faf2ee','--cat-governance':'#3a4a6b','--cat-economy':'#3a6b3a','--cat-world':'#6b4a2a','--cat-culture':'#6b2a5a'},lavender:{'--bg':'#f0eaf5','--text':'#2a2535','--text-light':'#5a5068','--accent':'#8e7aa0','--border':'#2a2535','--border-light':'#b8a8c8','--card-bg':'#f8f4fa','--cat-governance':'#3a5a8c','--cat-economy':'#3a6a2a','--cat-world':'#7a4a1a','--cat-culture':'#6a3a8c'},telegraph:{'--bg':'#d9cdb4','--text':'#2a2e24','--text-light':'#5c6b4f','--accent':'#5c6b4f','--border':'#2a2e24','--border-light':'#a89e88','--card-bg':'#e4dac4','--cat-governance':'#3a5a3a','--cat-economy':'#4a6a2a','--cat-world':'#6a5a2a','--cat-culture':'#5a3a5a'},forest:{'--bg':'#f0ead6','--text':'#1a2e24','--text-light':'#4a6a5a','--accent':'#2d4a3e','--border':'#1a2e24','--border-light':'#b0c4a8','--card-bg':'#f5f0e0','--cat-governance':'#1a4a5c','--cat-economy':'#2d6b16','--cat-world':'#5c4a1a','--cat-culture':'#4a1a4a'},sandstone:{'--bg':'#d4c5a9','--text':'#2e1f0f','--text-light':'#6a5a3a','--accent':'#8b4513','--border':'#2e1f0f','--border-light':'#b0a080','--card-bg':'#e0d4b8','--cat-governance':'#4a3a6b','--cat-economy':'#4a6b2a','--cat-world':'#8b4513','--cat-culture':'#6b2a4a'}};var n=localStorage.getItem('politicalSpectrumTheme')||'sepia';if(t[n]){var r=document.documentElement.style;Object.entries(t[n]).forEach(function(e){r.setProperty(e[0],e[1])})}})();
-</script>
+<script src="theme.js"></script>
 <script>
 (function(){try{var s=JSON.parse(localStorage.getItem('politicalSpectrumSettings')||'{}');var css='';if(s.boldText){css+='body,body *{font-weight:700!important}'}var f={arial:'Arial,sans-serif',helvetica:'Helvetica,Arial,sans-serif',verdana:'Verdana,Geneva,sans-serif',atkinson:"'Atkinson Hyperlegible',sans-serif"};if(s.fontFamily&&f[s.fontFamily]){css+='body,body *,body h1,body h2,body h3,body h4{font-family:'+f[s.fontFamily]+'!important}';if(s.fontFamily==='atkinson'){var l=document.createElement('link');l.rel='stylesheet';l.href='https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap';document.head.appendChild(l)}}if(css){var st=document.createElement('style');st.textContent=css;document.head.appendChild(st)}}catch(e){}})();
 </script>
@@ -968,16 +966,13 @@ const REVERSE_POLICY_DICT = {
   .top-nav a {
     display: block;
     padding: 12px 10px;
-    color: var(--bg);
     text-decoration: none;
     font-family: 'Playfair Display', Georgia, serif;
     font-size: 0.85em;
     font-weight: 700;
     letter-spacing: 1px;
     text-transform: uppercase;
-    transition: background 0.2s;
   }
-  .top-nav a:hover, .top-nav a.active { background: var(--accent); }
 
   /* SAVE SECTION */
   .save-section {
@@ -1090,17 +1085,12 @@ const REVERSE_POLICY_DICT = {
     font-size: 1.2em;
     font-weight: 700;
     padding: 14px 40px;
-    background: var(--border);
-    color: var(--bg);
     border: none;
-    cursor: pointer;
     letter-spacing: 1px;
     text-transform: uppercase;
-    transition: all 0.2s;
     display: inline-block;
   }
 
-  .btn:hover { background: var(--accent); }
   .btn-center { text-align: center; margin: 30px 0; }
 
   .progress-bar-container { width: 100%; height: 6px; background: var(--border-light); margin-bottom: 10px; }
@@ -1158,8 +1148,6 @@ const REVERSE_POLICY_DICT = {
     position: relative;
   }
 
-  .option:hover { border-color: var(--border); background: #f0ece4; }
-  .option.selected { border-color: var(--accent); background: #f5ece8; box-shadow: inset 4px 0 0 var(--accent); }
   .option-multi { padding-left: 45px; }
 
   .option-multi::before {
@@ -1213,47 +1201,30 @@ const REVERSE_POLICY_DICT = {
   }
   .notice-privacy {
     background: var(--border);
-    color: var(--bg);
+    color: var(--on-fill);
   }
   .notice-warning {
-    background: #f0e6d0;
-    color: #5a4a2a;
-    border-top: 3px solid #d4a843;
+    background: var(--card-bg);
+    color: var(--text);
+    border-top: 3px solid var(--accent);
   }
   .notice-btn {
     padding: 8px 22px;
     border: none;
-    cursor: pointer;
     font-family: 'Playfair Display', Georgia, serif;
     font-size: 0.85em;
     font-weight: 700;
     letter-spacing: 1px;
     text-transform: uppercase;
     border-radius: 3px;
-    transition: all 0.2s;
     white-space: nowrap;
   }
-  .notice-privacy .notice-btn {
-    background: var(--accent);
-    color: white;
-  }
-  .notice-privacy .notice-btn:hover { background: #a00; }
-  .notice-warning .notice-btn {
-    background: #5a4a2a;
-    color: #f0e6d0;
-  }
-  .notice-warning .notice-btn:hover { background: #3a2a1a; }
 
   .option.disabled {
     opacity: 0.4;
     cursor: not-allowed;
-    pointer-events: none;
-    background: #e8e4dc;
+    background: var(--card-bg);
     border-color: var(--border-light);
-  }
-  .option.disabled:hover {
-    border-color: var(--border-light);
-    background: #e8e4dc;
   }
   .disabled-notice {
     font-size: 0.85em;
@@ -1261,7 +1232,7 @@ const REVERSE_POLICY_DICT = {
     color: var(--text-light);
     margin-bottom: 10px;
     padding: 8px 12px;
-    background: #eee8dd;
+    background: var(--card-bg);
     border-left: 3px solid var(--border-light);
   }
   
@@ -1304,7 +1275,7 @@ const REVERSE_POLICY_DICT = {
     color: var(--text-light);
     margin-bottom: 10px;
     padding: 8px 12px;
-    background: #f5f0e8;
+    background: var(--card-bg);
     border-left: 3px solid var(--text-light);
     display: flex;
     align-items: center;
@@ -1330,8 +1301,8 @@ const REVERSE_POLICY_DICT = {
     height: 18px;
     font-size: 0.75em;
     font-weight: 700;
-    color: white;
-    background: #17a2b8;
+    color: var(--on-hover);
+    background: var(--hover);
     border-radius: 50%;
     cursor: help;
     margin-left: 6px;
@@ -1345,8 +1316,8 @@ const REVERSE_POLICY_DICT = {
     bottom: calc(100% + 8px);
     left: 50%;
     transform: translateX(-50%);
-    background: #1a1a1a;
-    color: #f5f0e8;
+    background: var(--border);
+    color: var(--on-fill);
     padding: 10px 14px;
     border-radius: 4px;
     font-size: 0.85em;
@@ -1365,7 +1336,7 @@ const REVERSE_POLICY_DICT = {
     left: 50%;
     transform: translateX(-50%);
     border: 6px solid transparent;
-    border-top-color: #1a1a1a;
+    border-top-color: var(--border);
   }
   .tooltip-wrap:hover .tooltip-popup {
     display: block;
@@ -1386,22 +1357,17 @@ const REVERSE_POLICY_DICT = {
     padding: 10px 25px;
     border: 1px solid var(--border);
     background: transparent;
+    color: var(--text);
     cursor: pointer;
     transition: all 0.2s;
   }
 
-  .btn-nav:hover { background: var(--border); color: var(--bg); }
   .btn-nav:disabled { opacity: 0.3; cursor: not-allowed; }
-  .btn-nav:disabled:hover { background: transparent; color: var(--text); }
-  .btn-next { background: var(--border); color: var(--bg); font-weight: 600; }
-  .btn-next:hover { background: var(--accent); }
-  .btn-next:disabled { opacity: 0.4; cursor: not-allowed; background: var(--border-light); }
-  .btn-next:disabled:hover { background: var(--border-light); }
+  .btn-next { background: var(--border); color: var(--on-fill); font-weight: 600; }
+  .btn-next:disabled { opacity: 0.4; background: var(--border-light); color: var(--text); }
 
-  .btn-abstain { background: var(--border); color: var(--bg); font-weight: 600; }
-  .btn-abstain:hover { background: var(--text-light); }
-  .btn-abstain.abstained { background: white; color: var(--border); border: 2px solid var(--border); }
-  .btn-abstain.abstained:hover { background: #eee; }
+  .btn-abstain { background: var(--border); color: var(--on-fill); font-weight: 600; }
+  .btn-abstain.abstained { background: var(--card-bg); color: var(--text); border: 2px solid var(--border); }
   
   /* Abstain dropdown container */
   .abstain-container {
@@ -1428,17 +1394,13 @@ const REVERSE_POLICY_DICT = {
     width: 100%;
     height: 100%;
     background: var(--border);
-    color: var(--bg);
+    color: var(--on-fill);
     border: none;
     font-weight: 700;
     font-size: 1.2em;
     cursor: pointer;
     transition: all 0.2s;
     font-family: 'Source Serif 4', Georgia, serif;
-  }
-  
-  .abstain-dropdown-trigger:hover {
-    background: var(--text-light);
   }
   
   .abstain-dropdown-trigger:active {
@@ -1476,10 +1438,6 @@ const REVERSE_POLICY_DICT = {
     transition: background 0.2s;
     font-size: 0.9em;
     gap: 10px;
-  }
-  
-  .abstain-dropdown-item:hover {
-    background: var(--bg);
   }
   
   .abstain-dropdown-item input[type="checkbox"] {
@@ -1520,9 +1478,8 @@ const REVERSE_POLICY_DICT = {
   .results-subcategory { margin-top: 15px; }
   .results-subcategory-title { font-family: 'Playfair Display', Georgia, serif; font-size: 1.05em; font-weight: 700; margin-bottom: 8px; padding-bottom: 4px; border-bottom: 1px solid var(--border-light); }
 
-  .policy-card { border: 1px solid var(--border-light); margin-bottom: 8px; background: white; transition: all 0.2s; }
-  .policy-card-header { display: flex; align-items: center; padding: 10px 14px; cursor: pointer; user-select: none; gap: 12px; }
-  .policy-card-header:hover { background: #f9f7f3; }
+  .policy-card { border: 1px solid var(--border-light); margin-bottom: 8px; background: var(--card-bg); }
+  .policy-card-header { display: flex; align-items: center; padding: 10px 14px; cursor: pointer; user-select: none; gap: 12px; transition: background 0.2s; }
   .policy-symbol { font-size: 1.3em; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; border: 1px solid var(--border-light); border-radius: 50%; background: var(--bg); }
   .policy-name { flex: 1; font-weight: 600; font-size: 0.95em; }
   .policy-arrow { font-size: 0.8em; transition: transform 0.2s; color: var(--text-light); }
@@ -1566,6 +1523,7 @@ const REVERSE_POLICY_DICT = {
   #compact-results .cr-footer { text-align: center; font-size: 0.7em; color: #4a4a4a; margin-top: 12px; padding-top: 8px; border-top: 2px double #2a2a2a; font-style: italic; }
   #compact-results .cr-empty { font-style: italic; color: #999; font-size: 0.75em; }
 </style>
+<link rel="stylesheet" href="theme.css">
 </head>
 <body>
 
@@ -1660,7 +1618,7 @@ const REVERSE_POLICY_DICT = {
     <div id="debug-skip" style="text-align: right; margin-bottom: 15px; font-size: 0.8em;">
       <label style="color: var(--text-light);">Skip to Q#:</label>
       <input type="number" id="debug-skip-input" min="1" style="width: 50px; padding: 4px 6px; border: 1px solid var(--border-light); font-size: 0.9em; font-family: inherit;" />
-      <button onclick="debugSkipToQuestion()" style="padding: 4px 12px; border: 1px solid var(--border-light); background: var(--card-bg); cursor: pointer; font-family: inherit; font-size: 0.9em;">Go</button>
+      <button class="btn-quiet" onclick="debugSkipToQuestion()" style="padding: 4px 12px; border: 1px solid var(--border-light); font-family: inherit; font-size: 0.9em;">Go</button>
     </div>
     <div id="question-area" class="fade-in"></div>
     <div class="quiz-nav">
@@ -1904,8 +1862,8 @@ function showOverwriteDialog(onConfirm, onCancel) {
     <p style="margin: 0 0 20px 0; line-height: 1.6;">You already have an in-progress quiz saved.</p>
     <p style="margin: 0 0 25px 0; line-height: 1.6;">Would you like to overwrite it with your current progress, or cancel?</p>
     <div style="display: flex; gap: 10px; justify-content: flex-end;">
-      <button id="dialog-cancel" style="padding: 10px 20px; background: var(--border-light); color: var(--text); border: none; border-radius: 4px; cursor: pointer; font-family: inherit; font-size: 0.95em;">Cancel</button>
-      <button id="dialog-overwrite" style="padding: 10px 20px; background: var(--accent); color: white; border: none; border-radius: 4px; cursor: pointer; font-family: inherit; font-size: 0.95em; font-weight: 600;">Overwrite</button>
+      <button id="dialog-cancel" class="btn-quiet" style="padding: 10px 20px; border: none; border-radius: 4px; font-family: inherit; font-size: 0.95em;">Cancel</button>
+      <button id="dialog-overwrite" class="btn-accent" style="padding: 10px 20px; border: none; border-radius: 4px; font-family: inherit; font-size: 0.95em; font-weight: 600;">Overwrite</button>
     </div>
   `;
   
@@ -2102,7 +2060,7 @@ function renderQuestion() {
       }
     }
 
-    let html = `<div style="text-align: right; margin-bottom: 8px;"><button onclick="saveProgress()" style="background: #000; border: 1px solid #000; color: #fff; padding: 4px 12px; font-size: 0.85em; cursor: pointer; border-radius: 3px; font-family: inherit;">Save Progress</button></div>`;
+    let html = `<div style="text-align: right; margin-bottom: 8px;"><button class="btn-fill" onclick="saveProgress()" style="border: none; padding: 5px 13px; font-size: 0.85em; border-radius: 3px; font-family: inherit;">Save Progress</button></div>`;
     html += `<div class="question-meta"><span class="question-category">${q.category}</span> &middot; ${q.subcategory}</div>`;
     html += `<div class="double-question">`;
 
@@ -2187,7 +2145,7 @@ function renderQuestion() {
     const isMulti = q.type === 'multi';
     const selectedPolicies = answers[q.id] || (isMulti ? [] : null);
 
-    let html = `<div style="text-align: right; margin-bottom: 8px;"><button onclick="saveProgress()" style="background: #000; border: 1px solid #000; color: #fff; padding: 4px 12px; font-size: 0.85em; cursor: pointer; border-radius: 3px; font-family: inherit;">Save Progress</button></div>`;
+    let html = `<div style="text-align: right; margin-bottom: 8px;"><button class="btn-fill" onclick="saveProgress()" style="border: none; padding: 5px 13px; font-size: 0.85em; border-radius: 3px; font-family: inherit;">Save Progress</button></div>`;
     html += `<div class="question-meta"><span class="question-category">${q.category}</span> &middot; ${q.subcategory}</div>`;
     html += `<div class="question-text">${q.text}`;
     if (q.questionTooltip) {
@@ -3134,11 +3092,11 @@ function restartQuiz() {
 <!-- FLOATING NOTICES -->
 <div id="notice-privacy" class="floating-notice notice-privacy hidden">
   <span>All data is stored locally in your browser. Nothing is sent to any server.</span>
-  <button class="notice-btn" onclick="dismissPrivacyNotice()">Understood</button>
+  <button class="notice-btn btn-accent" onclick="dismissPrivacyNotice()">Understood</button>
 </div>
 <div id="notice-warning" class="floating-notice notice-warning hidden">
   <span>⚠️ This test is new and questions may change in the future. Saved results may not be compatible with future versions.</span>
-  <button class="notice-btn" onclick="dismissWarningNotice()">Understood</button>
+  <button class="notice-btn btn-fill" onclick="dismissWarningNotice()">Understood</button>
 </div>
 
 <script>

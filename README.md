@@ -34,6 +34,8 @@ questions.
 - `historical_figures.js` supplies policy profiles used for historical comparisons.
 - `profile_storage.js` validates and reads/writes saved profiles.
 - `shared_results.js` provides profile encoding and result-sharing behavior.
+- `theme.js` defines the color themes and applies the saved one. Every page loads it.
+- `theme.css` contains the hover, selection and focus styles shared by every page.
 - `new_questions5.js` is not loaded by the current HTML pages and should not be
   used as an alternative assessment source.
 
@@ -54,4 +56,5 @@ node --check questions.js
 node --check historical_figures.js
 node --check profile_storage.js
 node --check shared_results.js
+node --check theme.js
 ```
