@@ -13,6 +13,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="questions.js"></script>
 <script src="historical_figures.js"></script>
+<script src="profile_storage.js"></script>
 <script src="shared_results.js"></script>
 
 <!-- LZ-String Compression Library -->
@@ -920,68 +921,10 @@ const REVERSE_POLICY_DICT = {
 };
 
 
-// Encoding/Decoding Functions
-function encodeProfile(profile) {
-  // 1. Encode policy keys using dictionary
-  const encodedAnswers = {};
-  for (const [qId, policies] of Object.entries(profile.answers)) {
-    encodedAnswers[qId] = policies.map(p => REVERSE_POLICY_DICT[p] || p);
-  }
-  
-  // 2. Convert abstained object to array (compact representation)
-  const abstainedArray = Object.keys(profile.abstained || {}).map(Number);
-  
-  // 3. Use Unix timestamp (seconds instead of ISO string)
-  const timestamp = Math.floor(new Date(profile.timestamp).getTime() / 1000);
-  
-  // 4. Create compact profile
-  const compact = {
-    l: profile.label,
-    t: timestamp,
-    a: encodedAnswers,
-    b: abstainedArray
-  };
-  
-  // 5. Compress with LZ-string
-  return LZString.compressToUTF16(JSON.stringify(compact));
-}
-
-function decodeProfile(compressed) {
-  // 1. Decompress
-  const json = LZString.decompressFromUTF16(compressed);
-  if (!json) return null;
-  
-  const compact = JSON.parse(json);
-  
-  // 2. Decode policy keys
-  const answers = {};
-  for (const [qId, codes] of Object.entries(compact.a)) {
-    answers[qId] = codes.map(c => POLICY_DICT[c] || c);
-  }
-  
-  // 3. Convert abstained array back to object
-  const abstained = {};
-  (compact.b || []).forEach(id => { abstained[id] = true; });
-  
-  // 4. Convert Unix timestamp back to ISO string
-  const timestamp = new Date(compact.t * 1000).toISOString();
-  
-  return {
-    label: compact.l,
-    timestamp: timestamp,
-    answers: answers,
-    abstained: abstained
-  };
-}
-
-function isCompressedProfile(data) {
-  return typeof data === 'string' && data.length > 0;
-}
-
 // Helper function to save profiles to localStorage
 function saveProfilesToStorage() {
   // Save profiles as-is (don't compress in editor to preserve derived fields)
-  localStorage.setItem('politicalSpectrumProfiles', JSON.stringify(profiles));
+  saveStoredEntries([...profiles, ...unreadableProfiles]);
 }
 </script>
 
@@ -1157,21 +1100,17 @@ function saveProfilesToStorage() {
 <script>
 
 let profiles = [];
+let unreadableProfiles = []; // Stored entries we can't display, kept so that saving doesn't erase them
 let selectedIndex = -1;
 
 function init() {
-  try { 
-    const stored = JSON.parse(localStorage.getItem('politicalSpectrumProfiles') || '[]');
-    // Decode compressed profiles, keep old format as-is for backward compatibility
-    profiles = stored.map(p => {
-      if (isCompressedProfile(p)) {
-        const decoded = decodeProfile(p);
-        return decoded || p; // Fallback to original if decode fails
-      }
-      return p; // Old format, return as-is
-    });
-  }
-  catch(e) { profiles = []; }
+  profiles = [];
+  unreadableProfiles = [];
+  loadStoredEntries().forEach(entry => {
+    const profile = readStoredProfile(entry);
+    if (profile) profiles.push(profile);
+    else unreadableProfiles.push(entry);
+  });
   renderList();
 }
 
@@ -1209,9 +1148,9 @@ function renderList() {
     html += `<div class="compare-section">
       <h3>Compare Two Profiles</h3>
       <select class="compare-select" id="compare-a">`;
-    completedProfiles.forEach((p, i) => { html += `<option value="${p.originalIndex}">${p.profile.label} (${formatDate(p.profile.timestamp)})</option>`; });
+    completedProfiles.forEach((p, i) => { html += `<option value="${p.originalIndex}">${escapeHtml(p.profile.label)} (${formatDate(p.profile.timestamp)})</option>`; });
     html += `</select> vs <select class="compare-select" id="compare-b">`;
-    completedProfiles.forEach((p, i) => { html += `<option value="${p.originalIndex}"${i === 1 ? ' selected' : ''}>${p.profile.label} (${formatDate(p.profile.timestamp)})</option>`; });
+    completedProfiles.forEach((p, i) => { html += `<option value="${p.originalIndex}"${i === 1 ? ' selected' : ''}>${escapeHtml(p.profile.label)} (${formatDate(p.profile.timestamp)})</option>`; });
     html += `</select> <button class="btn btn-view" onclick="compareProfiles()">Compare</button></div>`;
   }
 
@@ -1222,7 +1161,8 @@ function renderList() {
     
     inProgressProfiles.forEach(({ profile, originalIndex }) => {
       const policyCount = countPolicies(profile.answers);
-      const currentQ = profile.currentQuestion !== undefined ? ` (Question ${profile.currentQuestion + 1})` : '';
+      const position = describeQuizPosition(profile, questions);
+      const currentQ = position ? ` (${position})` : '';
       html += `
         <div class="profile-card" style="border-left: 4px solid var(--accent); background: rgba(139, 0, 0, 0.05);">
           <div class="profile-info">
@@ -1281,12 +1221,6 @@ function formatDate(iso) {
   return d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-function escapeHtml(str) {
-  const div = document.createElement('div');
-  div.textContent = str;
-  return div.innerHTML;
-}
-
 // ========== EXPORT ==========
 function exportProfile(index) {
   const profile = profiles[index];
@@ -1316,22 +1250,15 @@ function handleImport(event) {
     try {
       const imported = JSON.parse(e.target.result);
       
-      // Check if it's a compressed profile (string) or old format (object)
-      let profile;
-      if (typeof imported === 'string') {
-        // Compressed format - decode it
-        profile = decodeProfile(imported);
-        if (!profile) {
-          alert('Failed to decode compressed profile.');
-          return;
-        }
-      } else {
-        // Old uncompressed format - validate structure
-        if (!imported.label || !imported.answers || !imported.timestamp) {
-          alert('Invalid profile file. Missing required fields (label, answers, timestamp).');
-          return;
-        }
-        profile = imported;
+      // Compressed format is a string, old format is an object. Either way the file is untrusted.
+      const profile = readStoredProfile(imported);
+      if (!profile) {
+        alert('Invalid profile file. Missing or malformed fields (label, answers, timestamp).');
+        return;
+      }
+      if (profile.status === 'in_progress' && profiles.some(p => p.status === 'in_progress')) {
+        alert('You already have an unfinished quiz. Finish or delete it before importing another one.');
+        return;
       }
       
       // Add to profiles
@@ -1659,9 +1586,9 @@ function renderProfileResults(profile, db) {
     if (subs.length === 0) { html += `<div class="no-policies">No policies selected.</div>`; }
     else {
       subs.forEach(sub => {
-        html += `<div class="results-subcategory"><div class="results-subcategory-title">${sub}</div>`;
+        html += `<div class="results-subcategory"><div class="results-subcategory-title">${escapeHtml(sub)}</div>`;
         catData[sub].forEach(p => {
-          html += `<div class="policy-card" onclick="this.classList.toggle('open')"><div class="policy-card-header"><div class="policy-symbol">${p.symbol || '⬡'}</div><div class="policy-name">${p.key}</div><div class="policy-arrow">▼</div></div><div class="policy-description">${p.description}</div></div>`;
+          html += `<div class="policy-card" onclick="this.classList.toggle('open')"><div class="policy-card-header"><div class="policy-symbol">${escapeHtml(p.symbol || '⬡')}</div><div class="policy-name">${escapeHtml(p.key)}</div><div class="policy-arrow">▼</div></div><div class="policy-description">${escapeHtml(p.description)}</div></div>`;
         });
         html += `</div>`;
       });
@@ -1670,92 +1597,7 @@ function renderProfileResults(profile, db) {
   });
 
   // Historical figures matching
-  {
-    const userPolicies = new Set(allPolicies);
-    const matches = matchHistoricalFigures(userPolicies);
-    
-    html += buildHistoricalFiguresHTML(matches, userPolicies, 'updateEditorFigureCount(this.value)');
-    if (false) { // old block replaced
-      const topMatches = matches.slice(0, getFigureCount(matches));
-      if (topMatches.length > 0) {
-      topMatches.forEach((match) => {
-        const f = match.figure;
-        const isControversial = f.id.includes('hitler') || f.id.includes('stalin');
-        
-        html += `<div style="margin-bottom: 25px; padding: 15px; border: 2px solid var(--border-light); background: var(--bg);">`;
-        html += `<div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 10px;">`;
-        html += `<div>`;
-        html += `<h3 style="font-family: 'Playfair Display', Georgia, serif; font-size: 1.3em; font-weight: 700; margin: 0;">${f.name}</h3>`;
-        html += `<p style="font-size: 0.9em; color: var(--text-light); margin: 5px 0 0 0;">${f.era} · ${f.nationality}</p>`;
-        html += `</div>`;
-        html += `<div style="text-align: right;">`;
-        html += `<div style="font-size: 1.8em; font-weight: 700; color: var(--accent); font-family: 'Playfair Display', Georgia, serif;">${match.similarity.toFixed(1)}%</div>`;
-        html += `<div style="font-size: 0.75em; color: var(--text-light);">similarity</div>`;
-        html += `</div></div>`;
-        
-        html += `<p style="margin: 10px 0; line-height: 1.6;">${f.description}</p>`;
-        html += `<p style="margin: 10px 0; font-size: 0.9em; color: var(--text-light);"><strong>Ideology:</strong> ${f.ideology}</p>`;
-        
-        if (isControversial) {
-          html += `<div style="margin: 15px 0; padding: 12px; background: #fff3cd; border-left: 4px solid #ffc107; border-radius: 3px;">`;
-          html += `<p style="margin: 0; font-size: 0.9em; line-height: 1.5; color: #856404;">`;
-          html += `<strong>⚠️ Important:</strong> This match is based purely on policy positions and does not reflect endorsement of this figure's actions, including atrocities, human rights violations, or harmful ideologies. Historical context matters.`;
-          html += `</p></div>`;
-        }
-        
-        // Category-level breakdown
-        html += `<div style="margin: 15px 0;"><div style="margin-top: 10px; font-size: 0.9em;">`;
-        
-        const categoryStats = {};
-        ['Governance', 'Economy', 'World', 'Culture & Social Issues'].forEach(cat => {
-          categoryStats[cat] = { agreements: 0, total: 0 };
-        });
-        
-        Object.entries(f.policies).forEach(([policy, figureValue]) => {
-          if (figureValue === null) return;
-          const policyData = policiesDB[policy];
-          if (!policyData) return;
-          const cat = policyData.category;
-          if (!categoryStats[cat]) return;
-          const userHasPolicy = userPolicies.has(policy);
-          
-          // Only count when at least one side supports the policy
-          if (figureValue === false && !userHasPolicy) return; // Both oppose — skip
-          
-          categoryStats[cat].total++;
-          if (figureValue === true && userHasPolicy) {
-            categoryStats[cat].agreements++;
-          }
-        });
-        
-        const catDisplayNames = { 'Governance': 'Governance', 'Economy': 'Economy', 'World': 'Foreign', 'Culture & Social Issues': 'Social' };
-        const catColors = { 'Governance': 'var(--cat-governance)', 'Economy': 'var(--cat-economy)', 'World': 'var(--cat-world)', 'Culture & Social Issues': 'var(--cat-culture)' };
-        
-        ['Governance', 'Economy', 'World', 'Culture & Social Issues'].forEach(cat => {
-          const stats = categoryStats[cat];
-          const percentage = stats.total > 0 ? (stats.agreements / stats.total * 100).toFixed(0) : 0;
-          const color = catColors[cat];
-          html += `<div style="margin-top: 8px; display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: var(--card-bg); border-left: 3px solid ${color};">`;
-          html += `<span style="font-weight: 600; color: ${color};">${catDisplayNames[cat]}</span>`;
-          html += `<span style="font-weight: 700; font-size: 1.1em; color: ${percentage >= 70 ? 'var(--cat-economy)' : percentage >= 50 ? 'var(--text)' : 'var(--accent)'};">${percentage}%</span>`;
-          html += `</div>`;
-        });
-        
-        html += `</div></div>`;
-        
-        // Compare Details button
-        html += `<div style="margin-top: 15px; text-align: center;">`;
-        html += `<button onclick="showComparisonModal('${f.id}')" style="padding: 8px 20px; background: var(--accent); color: white; border: none; border-radius: 4px; cursor: pointer; font-family: 'Source Serif 4', Georgia, serif; font-size: 0.9em; font-weight: 600;">Compare Details</button>`;
-        html += `</div>`;
-        
-        html += `<div style="margin-top: 10px; font-size: 0.85em; color: var(--text-light);">`;
-        html += `Compared ${match.totalCompared} policies · ${match.agreements} agreements · ${match.disagreements} disagreements`;
-        html += `</div></div>`;
-      });
-      
-      } // end if (false) old block
-    }
-  }
+  html += buildHistoricalFiguresHTML(matchHistoricalFigures(answers), 'updateEditorFigureCount(this.value)');
 
   document.getElementById('detail-content').innerHTML = html;
   window.scrollTo(0, 0);
@@ -1906,10 +1748,7 @@ function deleteProfile(index) {
 // ========== EDIT ==========
 function editProfile(index) {
   const profile = profiles[index];
-  localStorage.setItem('politicalSpectrumResume', JSON.stringify({
-    answers: profile.answers,
-    abstained: profile.abstained || {}
-  }));
+  localStorage.setItem('politicalSpectrumResume', JSON.stringify(profile));
   window.location.href = 'what-you-stand-for.html';
 }
 
@@ -1997,7 +1836,7 @@ function compareProfiles() {
       if (subs.length === 0) { html += `<div class="no-policies">No policies in common.</div>`; }
       else {
         subs.forEach(sub => {
-          html += `<div class="results-subcategory"><div class="results-subcategory-title">${sub}</div>`;
+          html += `<div class="results-subcategory"><div class="results-subcategory-title">${escapeHtml(sub)}</div>`;
           catData[sub].forEach(p => {
             let bgColor = 'white', tag = '';
             if (p.inA && p.inB) { bgColor = '#d4edda'; tag = '✓ Both'; }
@@ -2006,10 +1845,10 @@ function compareProfiles() {
             html += `<div class="policy-card" style="background: ${bgColor};" onclick="this.classList.toggle('open')">
               <div class="policy-card-header">
                 <div class="policy-symbol">⬡</div>
-                <div class="policy-name">${p.key} <span style="font-weight: 400; font-size: 0.8em; color: var(--text-light);">${tag}</span></div>
+                <div class="policy-name">${escapeHtml(p.key)} <span style="font-weight: 400; font-size: 0.8em; color: var(--text-light);">${tag}</span></div>
                 <div class="policy-arrow">▼</div>
               </div>
-              <div class="policy-description">${p.description}</div>
+              <div class="policy-description">${escapeHtml(p.description)}</div>
             </div>`;
           });
           html += `</div>`;

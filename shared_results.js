@@ -715,32 +715,70 @@ function getDisabledQuestionsShared(answers, questionsList) {
   return disabled;
 }
 
-// Match user policies against historical figures
-function matchHistoricalFigures(userPolicies) {
+// All questions as a flat list, with the parts of multi-part questions as separate entries
+function listAllQuestions() {
+  return questions.filter(q => q.type !== 'intro').flatMap(q => q.type === 'double'
+    ? q.questions.map(sub => ({ id: sub.subId, options: sub.options }))
+    : [{ id: q.id, options: q.options }]);
+}
+
+// Ids of the questions the user answered. Questions are recognised by the chosen policies, because
+// some ids changed since the first version. The id only matters for policies offered by two questions.
+function findAnsweredQuestions(answers, allQuestions) {
+  const answered = new Set();
+  Object.entries(answers).forEach(([id, policies]) => {
+    if (!Array.isArray(policies)) return;
+    policies.forEach(policy => {
+      const offeredBy = allQuestions.filter(q => q.options.some(o => o.policies.includes(policy)));
+      const sameId = offeredBy.filter(q => String(q.id) === id);
+      (sameId.length > 0 ? sameId : offeredBy).forEach(q => answered.add(q.id));
+    });
+  });
+  return answered;
+}
+
+// Match the user's answers against historical figures. Questions the user skipped are ignored,
+// and so are policies where the figure's position is unknown or that both sides oppose.
+function matchHistoricalFigures(answers) {
   if (typeof historicalFigures === 'undefined' || historicalFigures.length === 0) return [];
+  const allQuestions = listAllQuestions();
+  const answeredIds = findAnsweredQuestions(answers, allQuestions);
+  const answeredQuestions = allQuestions.filter(q => answeredIds.has(q.id));
+  const userPolicies = new Set(Object.values(answers).filter(Array.isArray).flat());
+
   const matches = [];
   historicalFigures.forEach(figure => {
-    let agreements = 0, disagreements = 0, totalCompared = 0;
-    const keyAgreements = [], keyDisagreements = [];
-    Object.entries(figure.policies).forEach(([policy, figureValue]) => {
-      if (figureValue === null) return;
-      const userHasPolicy = userPolicies.has(policy);
-      if (figureValue === false && !userHasPolicy) return; // Both oppose — skip
-      totalCompared++;
-      if (figureValue === true && userHasPolicy) {
-        agreements++;
-        if (keyAgreements.length < 5) keyAgreements.push(policy);
-      } else {
-        disagreements++;
-        if (keyDisagreements.length < 5 && figureValue === true) keyDisagreements.push(policy);
-      }
+    const compared = new Map(); // policy -> { policy, figureValue, userHasPolicy, agreement }
+    let questionsCompared = 0;
+    answeredQuestions.forEach(q => {
+      let isCompared = false;
+      q.options.forEach(option => option.policies.forEach(policy => {
+        const figureValue = figure.policies[policy];
+        const userHasPolicy = userPolicies.has(policy);
+        if (figureValue !== true && figureValue !== false) return; // Unknown position
+        if (figureValue === false && !userHasPolicy) return; // Both oppose
+        isCompared = true;
+        compared.set(policy, { policy, figureValue, userHasPolicy, agreement: figureValue && userHasPolicy });
+      }));
+      if (isCompared) questionsCompared++;
     });
-    const similarity = totalCompared > 0 ? (agreements / totalCompared) * 100 : 0;
-    if (similarity > 0) {
-      matches.push({ figure, similarity, agreements, disagreements, totalCompared, keyAgreements, keyDisagreements });
-    }
+
+    const comparedPolicies = [...compared.values()];
+    const agreements = comparedPolicies.filter(p => p.agreement).length;
+    if (agreements === 0) return;
+    matches.push({
+      figure,
+      similarity: agreements / comparedPolicies.length * 100,
+      agreements,
+      disagreements: comparedPolicies.length - agreements,
+      comparedPolicies,
+      questionsCompared,
+      questionsAnswered: answeredQuestions.length,
+      questionsTotal: allQuestions.length
+    });
   });
-  matches.sort((a, b) => b.similarity - a.similarity);
+  // On equal similarity, the match based on more questions comes first
+  matches.sort((a, b) => b.similarity - a.similarity || b.questionsCompared - a.questionsCompared);
   return matches;
 }
 
@@ -753,41 +791,44 @@ function getFigureCount(matches) {
   return figureCount;
 }
 
-// Build category-level breakdown HTML for a figure
-function buildCategoryBreakdownHTML(figure, userPolicies) {
+// Build category-level breakdown HTML for a match
+function buildCategoryBreakdownHTML(match) {
   const categoryStats = {};
   ['Governance', 'Economy', 'World', 'Culture & Social Issues'].forEach(cat => {
     categoryStats[cat] = { agreements: 0, total: 0 };
   });
-  Object.entries(figure.policies).forEach(([policy, figureValue]) => {
-    if (figureValue === null) return;
+  match.comparedPolicies.forEach(({ policy, agreement }) => {
     const policyData = policiesDB[policy];
-    if (!policyData) return;
-    const cat = policyData.category;
-    if (!categoryStats[cat]) return;
-    const userHasPolicy = userPolicies.has(policy);
-    if (figureValue === false && !userHasPolicy) return;
-    categoryStats[cat].total++;
-    if (figureValue === true && userHasPolicy) categoryStats[cat].agreements++;
+    if (!policyData || !categoryStats[policyData.category]) return;
+    categoryStats[policyData.category].total++;
+    if (agreement) categoryStats[policyData.category].agreements++;
   });
   const catDisplayNames = { 'Governance': 'Governance', 'Economy': 'Economy', 'World': 'Foreign', 'Culture & Social Issues': 'Social' };
   const catColors = { 'Governance': 'var(--cat-governance)', 'Economy': 'var(--cat-economy)', 'World': 'var(--cat-world)', 'Culture & Social Issues': 'var(--cat-culture)' };
   let html = '<div style="margin: 15px 0;"><div style="margin-top: 10px; font-size: 0.9em;">';
   ['Governance', 'Economy', 'World', 'Culture & Social Issues'].forEach(cat => {
     const stats = categoryStats[cat];
-    const percentage = stats.total > 0 ? (stats.agreements / stats.total * 100).toFixed(0) : 0;
+    const percentage = stats.total > 0 ? (stats.agreements / stats.total * 100).toFixed(0) : null;
     const color = catColors[cat];
     html += '<div style="margin-top: 8px; display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: var(--card-bg); border-left: 3px solid ' + color + ';">';
     html += '<span style="font-weight: 600; color: ' + color + ';">' + catDisplayNames[cat] + '</span>';
-    html += '<span style="font-weight: 700; font-size: 1.1em; color: ' + (percentage >= 70 ? 'var(--cat-economy)' : percentage >= 50 ? 'var(--text)' : 'var(--accent)') + ';">' + percentage + '%</span>';
+    if (percentage === null) {
+      html += '<span style="font-size: 0.9em; font-style: italic; color: var(--text-light);">not compared</span>';
+    } else {
+      html += '<span style="font-weight: 700; font-size: 1.1em; color: ' + (percentage >= 70 ? 'var(--cat-economy)' : percentage >= 50 ? 'var(--text)' : 'var(--accent)') + ';">' + percentage + '%</span>';
+    }
     html += '</div>';
   });
   html += '</div></div>';
   return html;
 }
 
+// Matches currently on the page, used by the comparison modal
+let displayedMatches = [];
+
 // Build historical figures section HTML
-function buildHistoricalFiguresHTML(matches, userPolicies, onchangeFunc) {
+function buildHistoricalFiguresHTML(matches, onchangeFunc) {
+  displayedMatches = matches;
   if (matches.length === 0) return '';
   const figureCount = getFigureCount(matches);
   const topMatches = matches.slice(0, figureCount);
@@ -801,6 +842,8 @@ function buildHistoricalFiguresHTML(matches, userPolicies, onchangeFunc) {
   html += '<p style="margin: 0; font-size: 0.9em; line-height: 1.5; color: #856404;">';
   html += '<strong>⚠️ Note:</strong> This feature is still in progress and should not be taken too seriously. The historical figure profiles likely contain many errors and oversimplisations — mapping complex thinkers onto 621 fixed policy options inevitably distorts their views. The matching algorithm is experimental and results are indicative at best.';
   html += '</p></div>';
+
+  html += '<p style="margin: 0 0 20px 0; font-size: 0.9em; line-height: 1.5; color: var(--text-light);">You answered ' + matches[0].questionsAnswered + ' of ' + matches[0].questionsTotal + ' questions. Questions you skipped are ignored, and so are those where a figure\'s position is unknown. The fewer questions a match is based on, the less it tells you.</p>';
 
   // Figure count selector
   html += '<div style="margin-bottom: 20px; display: flex; align-items: center; gap: 10px;">';
@@ -823,9 +866,10 @@ function buildHistoricalFiguresHTML(matches, userPolicies, onchangeFunc) {
     html += '<h3 style="font-family: \'Playfair Display\', Georgia, serif; font-size: 1.3em; font-weight: 700; margin: 0;">' + f.name + '</h3>';
     html += '<p style="font-size: 0.9em; color: var(--text-light); margin: 5px 0 0 0;">' + f.era + ' · ' + f.nationality + '</p>';
     html += '</div>';
-    html += '<div style="text-align: right;">';
+    html += '<div style="text-align: right; flex-shrink: 0; max-width: 35%; margin-left: 15px;">';
     html += '<div style="font-size: 1.8em; font-weight: 700; color: var(--accent); font-family: \'Playfair Display\', Georgia, serif;">' + match.similarity.toFixed(1) + '%</div>';
     html += '<div style="font-size: 0.75em; color: var(--text-light);">similarity</div>';
+    html += '<div style="font-size: 0.8em; color: var(--text-light);">based on ' + match.questionsCompared + ' of ' + match.questionsTotal + ' questions</div>';
     html += '</div></div>';
     html += '<p style="margin: 10px 0; line-height: 1.6;">' + f.description + '</p>';
     html += '<p style="margin: 10px 0; font-size: 0.9em; color: var(--text-light);"><strong>Ideology:</strong> ' + f.ideology + '</p>';
@@ -837,13 +881,13 @@ function buildHistoricalFiguresHTML(matches, userPolicies, onchangeFunc) {
       html += '</p></div>';
     }
 
-    html += buildCategoryBreakdownHTML(f, userPolicies);
+    html += buildCategoryBreakdownHTML(match);
 
     html += '<div style="margin-top: 15px; text-align: center;">';
     html += '<button onclick="showComparisonModal(\'' + f.id + '\')" style="padding: 8px 20px; background: var(--accent); color: white; border: none; border-radius: 4px; cursor: pointer; font-family: \'Source Serif 4\', Georgia, serif; font-size: 0.9em; font-weight: 600;">Compare Details</button>';
     html += '</div>';
     html += '<div style="margin-top: 10px; font-size: 0.85em; color: var(--text-light);">';
-    html += 'Compared ' + match.totalCompared + ' policies · ' + match.agreements + ' agreements · ' + match.disagreements + ' disagreements';
+    html += 'Compared ' + match.comparedPolicies.length + ' policies · ' + match.agreements + ' agreements · ' + match.disagreements + ' disagreements';
     html += '</div></div>';
   });
 
@@ -853,20 +897,9 @@ function buildHistoricalFiguresHTML(matches, userPolicies, onchangeFunc) {
 
 // Show comparison modal (shared between quiz and editor)
 function showComparisonModal(figureId) {
-  const figure = historicalFigures.find(f => f.id === figureId);
-  if (!figure) { alert('Historical figure not found'); return; }
-
-  // Get user policies from the active context
-  let userPolicies;
-  if (typeof lastUserPolicies !== 'undefined' && lastUserPolicies.size > 0) {
-    userPolicies = lastUserPolicies;
-  } else if (typeof lastEditorProfile !== 'undefined' && lastEditorProfile) {
-    let arr = [];
-    Object.values(lastEditorProfile.answers).forEach(p => { if (Array.isArray(p)) arr.push(...p); });
-    userPolicies = new Set([...new Set(arr)]);
-  } else {
-    alert('No user policies available'); return;
-  }
+  const match = displayedMatches.find(m => m.figure.id === figureId);
+  if (!match) { alert('Historical figure not found'); return; }
+  const figure = match.figure;
 
   const profileLabel = (typeof lastEditorProfile !== 'undefined' && lastEditorProfile) ? lastEditorProfile.label : 'Your Positions';
 
@@ -886,7 +919,8 @@ function showComparisonModal(figureId) {
   const header = document.createElement('div');
   header.style.cssText = 'margin-bottom: 25px; padding-bottom: 15px; border-bottom: 2px solid var(--border-light);';
   header.innerHTML = '<h2 style="font-family: \'Playfair Display\', Georgia, serif; font-size: 1.8em; margin: 0 0 10px 0;">Policy Comparison</h2>' +
-    '<p style="font-size: 1.1em; color: var(--text-light); margin: 0;"><strong>' + figure.name + '</strong> (' + figure.era + ') vs. ' + profileLabel + '</p>';
+    '<p style="font-size: 1.1em; color: var(--text-light); margin: 0;"><strong>' + figure.name + '</strong> (' + figure.era + ') vs. ' + escapeHtml(profileLabel) + '</p>' +
+    '<p style="font-size: 0.9em; color: var(--text-light); margin: 5px 0 0 0;">' + match.similarity.toFixed(1) + '% similarity, based on ' + match.questionsCompared + ' of ' + match.questionsTotal + ' questions</p>';
   modalContent.appendChild(header);
 
   const categories = ['Governance', 'Economy', 'World', 'Culture & Social Issues'];
@@ -901,14 +935,12 @@ function showComparisonModal(figureId) {
     catDiv.appendChild(catHeader);
 
     const subcategories = {};
-    Object.entries(figure.policies).forEach(([policy, figureValue]) => {
-      if (figureValue === null) return;
-      const policyData = policiesDB[policy];
+    match.comparedPolicies.forEach(item => {
+      const policyData = policiesDB[item.policy];
       if (!policyData || policyData.category !== category) return;
-      if (figureValue === false && !userPolicies.has(policy)) return; // Both oppose — skip
       const subcat = policyData.subcategory;
       if (!subcategories[subcat]) subcategories[subcat] = [];
-      subcategories[subcat].push({ policy, figureValue });
+      subcategories[subcat].push(item);
     });
 
     const subcatOrder = ["Governance Principle","Centralization","Distribution of Power","Head of State & Head of Government","Executive and Legislative Structure","Church and State","Bureaucracy","Army Model","Policing","Internal Security","Judiciary","Justice","Citizenship","Ownership","Contracts","Regulation","Workplace Hierarchy","Workers' Rights and Associations","Banking","Agriculture","Intellectual Property","Healthcare","Taxation","Scale","International Cooperation","Immigration","Economic globalization","War Policy","Education","Gender equality, family & sex","Ethnicities and Cultures","Caste and Estate System","Media and Speech","Forced Labor","Technology"];
@@ -926,10 +958,7 @@ function showComparisonModal(figureId) {
       const policyList = document.createElement('div');
       policyList.style.cssText = 'margin-left: 15px;';
 
-      subcategories[subcat].forEach(({ policy, figureValue }) => {
-        const userHasPolicy = userPolicies.has(policy);
-        let agreement = false;
-        if (figureValue === true && userHasPolicy) agreement = true;
+      subcategories[subcat].forEach(({ policy, figureValue, userHasPolicy, agreement }) => {
         const policyDiv = document.createElement('div');
         policyDiv.style.cssText = 'margin-bottom: 8px; padding: 8px; background: var(--card-bg); border-left: 3px solid ' + (agreement ? 'var(--cat-economy)' : 'var(--accent)') + ';';
         const policyName = document.createElement('div');
@@ -976,7 +1005,7 @@ function buildCompactResultsHTML(grouped, profileLabel) {
     html += '<div class="cr-category ' + catCss[cat] + '"><div class="cr-category-header">' + cat + '</div><div class="cr-category-body">';
     if (subs.length === 0) { html += '<div class="cr-empty">No policies selected</div>'; }
     else { subs.forEach(sub => {
-      html += '<div class="cr-sub"><div class="cr-sub-title">' + sub + '</div>';
+      html += '<div class="cr-sub"><div class="cr-sub-title">' + escapeHtml(sub) + '</div>';
       const prefixGrouped = {};
       const noPrefix = [];
       data[sub].forEach(p => {
@@ -989,9 +1018,9 @@ function buildCompactResultsHTML(grouped, profileLabel) {
         } else { noPrefix.push(p.key); }
       });
       Object.keys(prefixGrouped).forEach(prefix => {
-        html += '<div class="cr-policy">' + prefix + ': ' + prefixGrouped[prefix].join(', ') + '</div>';
+        html += '<div class="cr-policy">' + escapeHtml(prefix + ': ' + prefixGrouped[prefix].join(', ')) + '</div>';
       });
-      noPrefix.forEach(key => { html += '<div class="cr-policy">' + key + '</div>'; });
+      noPrefix.forEach(key => { html += '<div class="cr-policy">' + escapeHtml(key) + '</div>'; });
       html += '</div>';
     }); }
     html += '</div></div>';

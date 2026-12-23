@@ -13,6 +13,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="historical_figures.js"></script>
 <script src="questions.js"></script>
+<script src="profile_storage.js"></script>
 <script src="shared_results.js"></script>
 
 <!-- LZ-String Compression Library -->
@@ -918,69 +919,6 @@ const REVERSE_POLICY_DICT = {
   "Conscription: Selective": "y",
   "Conscription: Universal": "z",
 };
-
-
-// Encoding/Decoding Functions
-function encodeProfile(profile) {
-  // 1. Encode policy keys using dictionary
-  const encodedAnswers = {};
-  for (const [qId, policies] of Object.entries(profile.answers)) {
-    encodedAnswers[qId] = policies.map(p => REVERSE_POLICY_DICT[p] || p);
-  }
-  
-  // 2. Convert abstained object to array (compact representation)
-  const abstainedArray = Object.keys(profile.abstained || {}).map(Number);
-  
-  // 3. Use Unix timestamp (seconds instead of ISO string)
-  const timestamp = Math.floor(new Date(profile.timestamp).getTime() / 1000);
-  
-  // 4. Create compact profile
-  const compact = {
-    l: profile.label,
-    s: profile.status || 'completed',  // Preserve status field
-    t: timestamp,
-    a: encodedAnswers,
-    b: abstainedArray,
-    c: profile.currentQuestion  // Preserve currentQuestion for in_progress profiles
-  };
-  
-  // 5. Compress with LZ-string
-  return LZString.compressToUTF16(JSON.stringify(compact));
-}
-
-function decodeProfile(compressed) {
-  // 1. Decompress
-  const json = LZString.decompressFromUTF16(compressed);
-  if (!json) return null;
-  
-  const compact = JSON.parse(json);
-  
-  // 2. Decode policy keys
-  const answers = {};
-  for (const [qId, codes] of Object.entries(compact.a)) {
-    answers[qId] = codes.map(c => POLICY_DICT[c] || c);
-  }
-  
-  // 3. Convert abstained array back to object
-  const abstained = {};
-  (compact.b || []).forEach(id => { abstained[id] = true; });
-  
-  // 4. Convert Unix timestamp back to ISO string
-  const timestamp = new Date(compact.t * 1000).toISOString();
-  
-  return {
-    label: compact.l,
-    status: compact.s || 'completed',  // Preserve status field, default to 'completed' for old profiles
-    timestamp: timestamp,
-    answers: answers,
-    abstained: abstained,
-    currentQuestion: compact.c  // Preserve currentQuestion for in_progress profiles
-  };
-}
-
-function isCompressedProfile(data) {
-  return typeof data === 'string' && data.length > 0;
-}
 </script>
 
 <style>
@@ -1800,7 +1738,9 @@ let timerInterval = null;
 let shuffledOptionOrders = {};
 let questionsShuffled = false;
 let abstainDropdownTimeout = null;
-let lastUserPolicies = new Set();
+const defaultQuestionOrder = questions.map(q => q.id);
+let ownsSavedProgress = false; // Whether the unfinished quiz in storage is the one being taken now
+let autoSaveDeclined = false;  // User chose not to let auto-save replace a different unfinished quiz
 
 function getSettings() {
   try { return JSON.parse(localStorage.getItem('politicalSpectrumSettings') || '{}'); }
@@ -1831,16 +1771,33 @@ function initShuffledOptions() {
   });
 }
 
+function applyQuestionOrder(orderedIds) {
+  questions.splice(0, questions.length, ...orderQuestions(questions, orderedIds));
+}
+
 function initShuffledQuestions() {
   const settings = getSettings();
   if (settings.shuffleQuestions && !questionsShuffled) {
-    const intro = questions[0];
-    const rest = questions.slice(1);
-    const shuffled = shuffleArray(rest);
-    questions.length = 0;
-    questions.push(intro, ...shuffled);
+    applyQuestionOrder(shuffleArray(defaultQuestionOrder));
     questionsShuffled = true;
   }
+}
+
+// Continue an unfinished quiz at the question where it was saved
+function restoreProgress(profile) {
+  answers = profile.answers;
+  abstained = profile.abstained;
+  applyQuestionOrder(profile.questionOrder || defaultQuestionOrder);
+  questionsShuffled = !!profile.questionOrder;
+
+  let index = questions.findIndex(q => q.id === profile.currentQuestionId);
+  if (index === -1 && profile.currentQuestionId === undefined && !getSettings().shuffleQuestions) {
+    // Saved by an older version that stored only the index, which is reliable unless questions were shuffled
+    index = profile.currentQuestion !== undefined ? Math.min(profile.currentQuestion, questions.length - 1) : 0;
+  }
+  if (index === -1) index = questions.findIndex(q => !isQuestionAnswered(q));
+  currentQuestion = index === -1 ? questions.length - 1 : index;
+  ownsSavedProgress = true;
 }
 
 // Set masthead count dynamically
@@ -1907,21 +1864,22 @@ function initShuffledQuestions() {
   const resumeData = localStorage.getItem('politicalSpectrumResume');
   if (resumeData) {
     try {
-      const parsed = JSON.parse(resumeData);
-      answers = {};
-      if (parsed.answers) {
-        Object.keys(parsed.answers).forEach(key => { answers[key] = parsed.answers[key]; });
-      }
-      abstained = {};
-      if (parsed.abstained) {
-        Object.keys(parsed.abstained).forEach(key => { abstained[key] = parsed.abstained[key]; });
-      }
+      const profile = normalizeProfile(JSON.parse(resumeData));
       localStorage.removeItem('politicalSpectrumResume');
+      if (!profile) return;
       document.addEventListener('DOMContentLoaded', function() {
         document.getElementById('start-screen').classList.remove('active');
         document.getElementById('quiz-screen').classList.add('active');
         const settings = getSettings();
-        initShuffledQuestions();
+        if (profile.status === 'in_progress') {
+          restoreProgress(profile);
+        } else {
+          // Editing a completed profile: go through it from the start
+          answers = profile.answers;
+          abstained = profile.abstained;
+          initShuffledQuestions();
+          ownsSavedProgress = !findInProgressProfile();
+        }
         if (settings.shuffleAnswers) initShuffledOptions();
         quizStartTime = Date.now();
         if (settings.showTime) startTimer();
@@ -1933,64 +1891,8 @@ function initShuffledQuestions() {
   }
 })();
 
-// Custom dialog for resuming in_progress profile
-function showResumeDialog(decodedProfile, settings) {
-  const dialog = document.createElement('div');
-  dialog.style.cssText = 'position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 10000;';
-  
-  const dialogBox = document.createElement('div');
-  dialogBox.style.cssText = 'background: var(--bg); color: var(--text); border: 2px solid var(--border); border-radius: 8px; padding: 30px; max-width: 500px; box-shadow: 0 4px 20px rgba(0,0,0,0.3); font-family: inherit;';
-  
-  dialogBox.innerHTML = `
-    <h2 style="margin: 0 0 15px 0; font-family: 'Playfair Display', Georgia, serif;">Resume Previous Progress?</h2>
-    <p style="margin: 0 0 20px 0; line-height: 1.6;">You have an in-progress quiz from <strong>${new Date(decodedProfile.timestamp).toLocaleString()}</strong>.</p>
-    <p style="margin: 0 0 25px 0; line-height: 1.6;">Would you like to resume where you left off, or start a new quiz?</p>
-    <div style="display: flex; gap: 10px; justify-content: flex-end;">
-      <button id="dialog-start-new" style="padding: 10px 20px; background: var(--border-light); color: var(--text); border: none; border-radius: 4px; cursor: pointer; font-family: inherit; font-size: 0.95em;">Start New Quiz</button>
-      <button id="dialog-resume" style="padding: 10px 20px; background: var(--accent); color: white; border: none; border-radius: 4px; cursor: pointer; font-family: inherit; font-size: 0.95em; font-weight: 600;">Resume Quiz</button>
-    </div>
-  `;
-  
-  dialog.appendChild(dialogBox);
-  document.body.appendChild(dialog);
-  
-  // Handle button clicks
-  document.getElementById('dialog-resume').onclick = () => {
-    document.body.removeChild(dialog);
-    currentQuestion = decodedProfile.currentQuestion;
-    answers = decodedProfile.answers;
-    abstained = decodedProfile.abstained;
-    quizStartTime = Date.now();
-    if (settings.showTime) startTimer();
-    renderQuestion();
-  };
-  
-  document.getElementById('dialog-start-new').onclick = () => {
-    document.body.removeChild(dialog);
-    // Clear in_progress profile
-    let profiles = [];
-    try {
-      profiles = JSON.parse(localStorage.getItem('politicalSpectrumProfiles') || '[]');
-    } catch(e) { profiles = []; }
-    
-    profiles = profiles.filter(p => {
-      if (typeof p === 'string') {
-        const decoded = decodeProfile(p);
-        return decoded && decoded.status !== 'in_progress';
-      }
-      return p.status !== 'in_progress';
-    });
-    localStorage.setItem('politicalSpectrumProfiles', JSON.stringify(profiles));
-    
-    // Continue with quiz start
-    quizStartTime = Date.now();
-    if (settings.showTime) startTimer();
-    renderQuestion();
-  };
-}
-
 // Custom dialog for overwriting in_progress profile
-function showOverwriteDialog(onConfirm) {
+function showOverwriteDialog(onConfirm, onCancel) {
   const dialog = document.createElement('div');
   dialog.style.cssText = 'position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 10000;';
   
@@ -2018,6 +1920,7 @@ function showOverwriteDialog(onConfirm) {
   
   document.getElementById('dialog-cancel').onclick = () => {
     document.body.removeChild(dialog);
+    if (onCancel) onCancel();
   };
 }
 
@@ -2025,62 +1928,18 @@ function startQuiz() {
   document.getElementById('start-screen').classList.remove('active');
   document.getElementById('quiz-screen').classList.add('active');
   const settings = getSettings();
-  initShuffledQuestions();
   if (settings.shuffleAnswers) initShuffledOptions();
+  autoSaveDeclined = false;
   
-  // Check for saved progress in politicalSpectrumProfiles
-  let profiles = [];
-  try {
-    profiles = JSON.parse(localStorage.getItem('politicalSpectrumProfiles') || '[]');
-  } catch(e) { profiles = []; }
-  
-  // Find in_progress profile
-  const inProgressProfile = profiles.find(p => {
-    if (typeof p === 'string') {
-      const decoded = decodeProfile(p);
-      return decoded && decoded.status === 'in_progress';
-    }
-    return p.status === 'in_progress';
-  });
-  
-  if (inProgressProfile) {
-    const decodedProfile = typeof inProgressProfile === 'string' ? decodeProfile(inProgressProfile) : inProgressProfile;
-    const timeDiff = Date.now() - new Date(decodedProfile.timestamp).getTime();
-    const hoursDiff = timeDiff / (1000 * 60 * 60);
-    
-    // Only offer to resume if saved within last 7 days
-    if (hoursDiff < 168) {
-      const resume = confirm(`You have saved progress from ${new Date(decodedProfile.timestamp).toLocaleString()}. Would you like to resume?`);
-      if (resume) {
-        currentQuestion = decodedProfile.currentQuestion;
-        answers = decodedProfile.answers;
-        abstained = decodedProfile.abstained;
-        quizStartTime = Date.now();
-        if (settings.showTime) startTimer();
-        renderQuestion();
-        return;
-      } else {
-        // Clear saved progress if user doesn't want to resume
-        profiles = profiles.filter(p => {
-          if (typeof p === 'string') {
-            const decoded = decodeProfile(p);
-            return decoded && decoded.status !== 'in_progress';
-          }
-          return p.status !== 'in_progress';
-        });
-        localStorage.setItem('politicalSpectrumProfiles', JSON.stringify(profiles));
-      }
-    } else {
-      // Clear old progress data
-      profiles = profiles.filter(p => {
-        if (typeof p === 'string') {
-          const decoded = decodeProfile(p);
-          return decoded && decoded.status !== 'in_progress';
-        }
-        return p.status !== 'in_progress';
-      });
-      localStorage.setItem('politicalSpectrumProfiles', JSON.stringify(profiles));
-    }
+  // Offer to resume an unfinished quiz saved within the last 7 days. If it isn't resumed
+  // it stays in storage, and the user is asked before anything replaces it.
+  const saved = findInProgressProfile();
+  const isRecent = saved && Date.now() - new Date(saved.timestamp).getTime() < 7 * 24 * 60 * 60 * 1000;
+  if (isRecent && confirm(`You have saved progress from ${new Date(saved.timestamp).toLocaleString()}. Would you like to resume?`)) {
+    restoreProgress(saved);
+  } else {
+    initShuffledQuestions();
+    ownsSavedProgress = !saved;
   }
   
   quizStartTime = Date.now();
@@ -2493,7 +2352,7 @@ function toggleSubQuestionAbstain(subId, shouldAbstain) {
   // Auto-save progress if enabled
   const settings = getSettings();
   if (settings.autoSaveProgress) {
-    saveProgress();
+    saveProgress(true);
   }
 }
 
@@ -2667,7 +2526,7 @@ function abstainQuestion() {
   // Auto-save progress if enabled
   const settings = getSettings();
   if (settings.autoSaveProgress) {
-    saveProgress();
+    saveProgress(true);
   }
   
   renderQuestion();
@@ -2729,7 +2588,7 @@ function selectOption(qId, optIndex, isMulti) {
   // Auto-save progress if enabled
   const settings = getSettings();
   if (settings.autoSaveProgress) {
-    saveProgress();
+    saveProgress(true);
   }
   
   renderQuestion();
@@ -2791,7 +2650,7 @@ function selectDoubleOption(subId, optIndex, isMulti) {
   // Auto-save progress if enabled
   const settings = getSettings();
   if (settings.autoSaveProgress) {
-    saveProgress();
+    saveProgress(true);
   }
   
   renderQuestion();
@@ -2933,7 +2792,7 @@ function getDisabledQuestions() {
   return disabled;
 }
 
-function showResults() {
+function showResults(isRedraw) {
   document.getElementById('quiz-screen').classList.remove('active');
   document.getElementById('results-screen').classList.add('active');
   localStorage.removeItem('politicalSpectrumProgress');
@@ -2942,9 +2801,6 @@ function showResults() {
   Object.values(answers).forEach(p => { if (Array.isArray(p)) allPolicies.push(...p); });
   allPolicies = [...new Set(allPolicies)];
   
-  // Store globally for access from showHistoricalComparison
-  lastUserPolicies = new Set(allPolicies);
-
   const grouped = {};
   allPolicies.forEach(key => {
     const p = policiesDB[key];
@@ -3004,12 +2860,7 @@ function showResults() {
     html += `</div></div>`;
   });
   // Historical figures matching
-  {
-    const userPolicies = new Set(allPolicies);
-    const matches = matchHistoricalFigures(userPolicies);
-    
-    html += buildHistoricalFiguresHTML(matches, userPolicies, 'updateFigureCount(this.value)');
-  }
+  html += buildHistoricalFiguresHTML(matchHistoricalFigures(answers), 'updateFigureCount(this.value)');
   
   body.innerHTML = html;
   window.scrollTo(0, 0);
@@ -3024,8 +2875,8 @@ function showResults() {
     generateResultsImage(grouped);
   }
 
-  // Auto-save if setting is on
-  if (getSettings().autoSave) {
+  // Auto-save if setting is on (once per completed quiz, not when the page is redrawn)
+  if (getSettings().autoSave && !isRedraw) {
     // Shorter label format: A + YYMMDD-HHMM
     const now = new Date();
     const label = 'A' + now.getFullYear().toString().slice(-2) + 
@@ -3042,13 +2893,7 @@ function showResults() {
       abstained: JSON.parse(JSON.stringify(abstained))
     };
     
-    // Encode and compress
-    const compressed = encodeProfile(profile);
-    
-    let profiles = [];
-    try { profiles = JSON.parse(localStorage.getItem('politicalSpectrumProfiles') || '[]'); } catch(e) {}
-    profiles.push(compressed);
-    localStorage.setItem('politicalSpectrumProfiles', JSON.stringify(profiles));
+    storeCompletedProfile(profile);
   }
 }
 
@@ -3065,7 +2910,7 @@ function updateFigureCount(count) {
   const settings = getSettings();
   settings.historicalFigureCount = count;
   localStorage.setItem('politicalSpectrumSettings', JSON.stringify(settings));
-  showResults();
+  showResults(true);
 }
 
 function rerenderImageWithTheme(themeName) {
@@ -3190,52 +3035,29 @@ function generateResultsImage(grouped) {
   }, 100);
 }
 
-function saveProgress() {
-  // Get currently disabled questions
-  const disabledQuestions = Array.from(getDisabledQuestions());
-  
-  // Create profile with status "in_progress"
+// Save the unfinished quiz. isAutoSave is true when triggered by answering a question.
+function saveProgress(isAutoSave) {
+  if (isAutoSave && autoSaveDeclined) return;
+
   const profile = {
     label: "In Progress",
     status: "in_progress",
     currentQuestion: currentQuestion,
-    answers: JSON.parse(JSON.stringify(answers)),
-    abstained: JSON.parse(JSON.stringify(abstained)),
-    disabledQuestions: disabledQuestions,
+    currentQuestionId: questions[currentQuestion].id,
+    questionOrder: questionsShuffled ? questions.map(q => q.id) : undefined,
+    answers: answers,
+    abstained: abstained,
     timestamp: new Date().toISOString()
   };
 
-  // Get existing profiles
-  let profiles = [];
-  try {
-    profiles = JSON.parse(localStorage.getItem('politicalSpectrumProfiles') || '[]');
-  } catch(e) { profiles = []; }
-
-  // Check if there's already an in_progress profile
-  const existingInProgress = profiles.find(p => {
-    if (typeof p === 'string') {
-      const decoded = decodeProfile(p);
-      return decoded && decoded.status === 'in_progress';
-    }
-    return p.status === 'in_progress';
-  });
-
-  // Function to actually save the profile
   const doSave = () => {
-    // Remove any existing "in_progress" profile (only one allowed)
-    profiles = profiles.filter(p => {
-      if (typeof p === 'string') {
-        const decoded = decodeProfile(p);
-        return decoded && decoded.status !== 'in_progress';
-      }
-      return p.status !== 'in_progress';
-    });
-
-    // Encode and add the new in_progress profile
-    const compressed = encodeProfile(profile);
-    profiles.push(compressed);
-    
-    localStorage.setItem('politicalSpectrumProfiles', JSON.stringify(profiles));
+    // Only one unfinished quiz is kept
+    const entries = loadStoredEntries().filter(entry => !isInProgressEntry(entry));
+    entries.push(encodeProfile(profile));
+    saveStoredEntries(entries);
+    ownsSavedProgress = true;
+    autoSaveDeclined = false;
+    if (isAutoSave) return;
     
     // Show confirmation message (unless disabled in settings)
     const settings = getSettings();
@@ -3252,12 +3074,20 @@ function saveProgress() {
     }
   };
 
-  // If there's an existing in_progress profile, show overwrite dialog
-  if (existingInProgress) {
-    showOverwriteDialog(doSave);
+  // Ask before replacing, except when auto-save updates the quiz being taken now
+  if (findInProgressProfile() && !(isAutoSave && ownsSavedProgress)) {
+    showOverwriteDialog(doSave, isAutoSave ? () => { autoSaveDeclined = true; } : null);
   } else {
     doSave();
   }
+}
+
+// Store a finished quiz and drop its unfinished version, if there is one
+function storeCompletedProfile(profile) {
+  let entries = loadStoredEntries();
+  if (ownsSavedProgress) entries = entries.filter(entry => !isInProgressEntry(entry));
+  entries.push(encodeProfile(profile));
+  saveStoredEntries(entries);
 }
 
 function saveResults() {
@@ -3272,25 +3102,7 @@ function saveResults() {
     abstained: JSON.parse(JSON.stringify(abstained))
   };
 
-  // Encode and compress the profile
-  const compressed = encodeProfile(profile);
-
-  let profiles = [];
-  try {
-    profiles = JSON.parse(localStorage.getItem('politicalSpectrumProfiles') || '[]');
-  } catch(e) { profiles = []; }
-
-  // Remove any existing "in_progress" profile (user has now completed)
-  profiles = profiles.filter(p => {
-    if (typeof p === 'string') {
-      const decoded = decodeProfile(p);
-      return decoded && decoded.status !== 'in_progress';
-    }
-    return p.status !== 'in_progress';
-  });
-
-  profiles.push(compressed);
-  localStorage.setItem('politicalSpectrumProfiles', JSON.stringify(profiles));
+  storeCompletedProfile(profile);
 
   // Show confirmation message (unless disabled in settings)
   const settings = getSettings();
@@ -3306,6 +3118,7 @@ function saveResults() {
 function restartQuiz() {
   currentQuestion = 0; answers = {}; abstained = {};
   shuffledOptionOrders = {}; questionsShuffled = false;
+  applyQuestionOrder(defaultQuestionOrder);
   if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
   quizStartTime = null;
   localStorage.removeItem('politicalSpectrumProgress');
