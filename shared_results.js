@@ -822,9 +822,7 @@ function getSimilarPolicyPairs(question) {
 
 // Grade one answered question: exact 1.00, declared similar pair 0.70,
 // partial overlap 0.5 + 0.5 * Jaccard (never full disagreement), otherwise 0.00.
-// userPolicies contains only policies whose figure position is known; fullUserPolicies
-// is used for the similar-pair check so a similar alternative still grades 0.70.
-function gradeQuestionAgreement(userPolicies, figurePolicies, similarPairs, fullUserPolicies) {
+function gradeQuestionAgreement(userPolicies, figurePolicies, similarPairs) {
   const common = [...userPolicies].filter(p => figurePolicies.has(p));
   if (common.length > 0) {
     if (userPolicies.size === figurePolicies.size && common.length === userPolicies.size) {
@@ -837,7 +835,7 @@ function gradeQuestionAgreement(userPolicies, figurePolicies, similarPairs, full
       gradeLabel: 'Partial agreement'
     };
   }
-  const userList = [...(fullUserPolicies || userPolicies)];
+  const userList = [...userPolicies];
   const figureList = [...figurePolicies];
   const isSimilar = similarPairs.some(([a, b]) =>
     (userList.some(p => a.has(p)) && figureList.some(p => b.has(p))) ||
@@ -876,19 +874,14 @@ function matchHistoricalFigures(answers) {
     let disagreements = 0;
 
     answeredQuestions.forEach(q => {
-      const rawUserPolicies = userByQuestion.get(q.id) || new Set();
-      if (rawUserPolicies.size === 0) return;
-      // Unknown (null) positions are left out of the exact/partial calculation, but the
-      // question is still compared and graded 0.00 if the figure endorsed something else.
-      const userPolicies = new Set(
-        [...rawUserPolicies].filter(p => figure.policies[p] === true || figure.policies[p] === false)
-      );
+      const userPolicies = userByQuestion.get(q.id) || new Set();
+      if (userPolicies.size === 0) return;
 
       const figurePolicies = new Set();
       let isCompared = false;
       q.options.forEach(option => option.policies.forEach(policy => {
         const figureValue = figure.policies[policy];
-        const userHasPolicy = rawUserPolicies.has(policy);
+        const userHasPolicy = userPolicies.has(policy);
         if (figureValue === true) figurePolicies.add(policy);
         if (figureValue !== true && figureValue !== false) return; // Unknown position
         if (figureValue === false && !userHasPolicy) return; // Both oppose
@@ -903,7 +896,7 @@ function matchHistoricalFigures(answers) {
       if (!isCompared) return;
 
       const grade = gradeQuestionAgreement(
-        userPolicies, figurePolicies, similarPairsByQuestion.get(q.id) || [], rawUserPolicies
+        userPolicies, figurePolicies, similarPairsByQuestion.get(q.id) || []
       );
       scoreSum += grade.score;
       questionsCompared++;
@@ -912,12 +905,13 @@ function matchHistoricalFigures(answers) {
       else if (grade.score > 0) partialAgreements++;
       else disagreements++;
 
+      const samplePolicy = [...compared.keys()].find(p => policiesDB[p]);
+      const policyData = samplePolicy ? policiesDB[samplePolicy] : null;
       comparedQuestions.push({
         id: q.id,
-        category: q.category,
-        subcategory: q.subcategory,
-        userPolicies: [...rawUserPolicies],
-        gradedPolicies: [...userPolicies],
+        category: policyData ? policyData.category : q.category,
+        subcategory: policyData ? policyData.subcategory : q.subcategory,
+        userPolicies: [...userPolicies],
         figurePolicies: [...figurePolicies],
         score: grade.score,
         gradeLabel: grade.gradeLabel
