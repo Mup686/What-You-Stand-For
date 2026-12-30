@@ -38,7 +38,7 @@ input, textarea { caret-color: var(--accent); }
   .top-nav a:hover,
   .btn:hover, .btn-fill:hover, .btn-quiet:hover,
   .btn-nav:not(:disabled):hover,
-  .abstain-dropdown-trigger:hover { background: var(--hover); color: var(--on-hover); }
+  .abstain-dropdown-trigger:not(:disabled):hover { background: var(--hover); color: var(--on-hover); }
   .btn-fill:hover, .btn-nav:not(:disabled):hover { border-color: var(--hover); }
 
   .btn-accent:hover { background: var(--accent-hover); color: white; }
@@ -49,7 +49,7 @@ input, textarea { caret-color: var(--accent); }
   .option:not(.selected):not(.disabled):hover { border-color: var(--text-light); background: var(--row-hover); }
   .option-multi:not(.selected):not(.disabled):hover::before { border-color: var(--text-light); }
   .policy-card-header:hover,
-  .abstain-dropdown-item:not(.abstained):hover { background: var(--row-hover); }
+  .abstain-dropdown-item:not(.abstained):not(.not-applicable):hover { background: var(--row-hover); }
 
   .theme-card:not(.active):hover,
   .font-option:not(:has(input:checked)):hover,

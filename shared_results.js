@@ -737,8 +737,24 @@ function findAnsweredQuestions(answers, allQuestions) {
   return answered;
 }
 
+// A figure is ranked only if enough of its policies were compared: at least this many...
+const MIN_COMPARED_POLICIES = 30;
+// ...and at least this share of the policies where the figure's position is known
+const MIN_FIGURE_COVERAGE_RATIO = 0.20;
+
+// How many of a figure's positions are known, and how many must be compared to rank it
+function figureCoverage(figure) {
+  const positions = Object.values(figure.policies);
+  const trueCount = positions.filter(p => p === true).length;
+  const falseCount = positions.filter(p => p === false).length;
+  const nonNull = trueCount + falseCount;
+  const minCompared = Math.max(MIN_COMPARED_POLICIES, Math.ceil(nonNull * MIN_FIGURE_COVERAGE_RATIO));
+  return { nonNull, trueCount, falseCount, minCompared };
+}
+
 // Match the user's answers against historical figures. Questions the user skipped are ignored,
 // and so are policies where the figure's position is unknown or that both sides oppose.
+// Figures with too few compared policies come last, with `eligible: false`, and must not be ranked.
 function matchHistoricalFigures(answers) {
   if (typeof historicalFigures === 'undefined' || historicalFigures.length === 0) return [];
   const allQuestions = listAllQuestions();
@@ -766,8 +782,15 @@ function matchHistoricalFigures(answers) {
     const comparedPolicies = [...compared.values()];
     const agreements = comparedPolicies.filter(p => p.agreement).length;
     if (agreements === 0) return;
+    const coverage = figureCoverage(figure);
     matches.push({
       figure,
+      eligible: comparedPolicies.length >= coverage.minCompared,
+      minCompared: coverage.minCompared,
+      figureNonNull: coverage.nonNull,
+      figureTrue: coverage.trueCount,
+      figureFalse: coverage.falseCount,
+      figureCoveragePct: coverage.nonNull / Object.keys(figure.policies).length * 100,
       similarity: agreements / comparedPolicies.length * 100,
       agreements,
       disagreements: comparedPolicies.length - agreements,
@@ -777,8 +800,8 @@ function matchHistoricalFigures(answers) {
       questionsTotal: allQuestions.length
     });
   });
-  // On equal similarity, the match based on more questions comes first
-  matches.sort((a, b) => b.similarity - a.similarity || b.questionsCompared - a.questionsCompared);
+  // Eligible figures first. On equal similarity, the match based on more questions comes first
+  matches.sort((a, b) => b.eligible - a.eligible || b.similarity - a.similarity || b.questionsCompared - a.questionsCompared);
   return matches;
 }
 
@@ -793,6 +816,7 @@ function getFigureCount(matches) {
 
 // Build category-level breakdown HTML for a match
 function buildCategoryBreakdownHTML(match) {
+  if (!match.eligible) return ''; // Too few compared policies for meaningful percentages
   const categoryStats = {};
   ['Governance', 'Economy', 'World', 'Culture & Social Issues'].forEach(cat => {
     categoryStats[cat] = { agreements: 0, total: 0 };
@@ -823,16 +847,53 @@ function buildCategoryBreakdownHTML(match) {
   return html;
 }
 
-// Matches currently on the page, used by the comparison modal
+// Ranked matches currently on the page, used by the comparison modal
 let displayedMatches = [];
+
+// Build the "Show: N figures" selector
+function buildFigureCountSelectorHTML(figureCount, rankedCount, onchangeFunc) {
+  let html = '<div style="margin-bottom: 20px; display: flex; align-items: center; gap: 10px;">';
+  html += '<label style="font-size: 0.9em; color: var(--text-light); font-weight: 600;">Show:</label>';
+  html += '<select id="historical-figure-count" onchange="' + onchangeFunc + '" style="font-family: \'Source Serif 4\', Georgia, serif; font-size: 0.9em; padding: 6px 12px; border: 2px solid var(--border-light); background: var(--card-bg); color: var(--text); cursor: pointer; border-radius: 3px;">';
+  html += '<option value="1"' + (figureCount === 1 ? ' selected' : '') + '>1 figure</option>';
+  html += '<option value="3"' + (figureCount === 3 ? ' selected' : '') + '>3 figures</option>';
+  html += '<option value="5"' + (figureCount === 5 ? ' selected' : '') + '>5 figures</option>';
+  html += '<option value="10"' + (figureCount === 10 ? ' selected' : '') + '>10 figures</option>';
+  html += '<option value="20"' + (figureCount === 20 ? ' selected' : '') + '>20 figures</option>';
+  html += '<option value="all"' + (figureCount === rankedCount ? ' selected' : '') + '>All (' + rankedCount + ')</option>';
+  html += '</select></div>';
+  return html;
+}
+
+// Build the list of figures that can't be ranked, because too few of their policies were compared
+function buildInsufficientDataHTML(insufficient) {
+  if (insufficient.length === 0) return '';
+  let html = '<div style="margin-top: 30px; padding-top: 20px; border-top: 2px solid var(--border-light);">';
+  html += '<h3 style="font-family: \'Playfair Display\', Georgia, serif; font-size: 1.15em; font-weight: 700; margin: 0 0 6px 0;">Insufficient comparable data</h3>';
+  html += '<p style="margin: 0 0 12px 0; font-size: 0.9em; line-height: 1.5; color: var(--text-light);">Too few policies could be compared to rank these figures.</p>';
+  insufficient.forEach(match => {
+    const f = match.figure;
+    html += '<div style="margin-top: 8px; padding: 10px 15px; border: 1px solid var(--border-light); background: var(--bg);">';
+    html += '<div><strong>' + f.name + '</strong> <span style="font-size: 0.9em; color: var(--text-light);">' + f.era + '</span></div>';
+    html += '<div style="margin-top: 4px; font-size: 0.85em; color: var(--text-light);">Compared ' + match.comparedPolicies.length + ' policies; needs at least ' + match.minCompared + ' · ' + buildKnownPositionsText(match) + '</div>';
+    html += '</div>';
+  });
+  html += '</div>';
+  return html;
+}
+
+function buildKnownPositionsText(match) {
+  return 'position known on ' + match.figureNonNull + ' of ' + Object.keys(match.figure.policies).length + ' policies';
+}
 
 // Build historical figures section HTML
 function buildHistoricalFiguresHTML(matches, onchangeFunc) {
-  displayedMatches = matches;
+  const ranked = matches.filter(m => m.eligible);
+  const insufficient = matches.filter(m => !m.eligible);
+  displayedMatches = ranked;
   if (matches.length === 0) return '';
-  const figureCount = getFigureCount(matches);
-  const topMatches = matches.slice(0, figureCount);
-  if (topMatches.length === 0) return '';
+  const figureCount = getFigureCount(ranked);
+  const topMatches = ranked.slice(0, figureCount);
 
   let html = '<div class="results-category" style="margin-bottom: 35px; border: 1px solid var(--border-light); background: var(--card-bg);">';
   html += '<div class="results-category-header" style="background: var(--text); color: var(--bg);">Historical Figure Matches</div>';
@@ -844,18 +905,13 @@ function buildHistoricalFiguresHTML(matches, onchangeFunc) {
   html += '</p></div>';
 
   html += '<p style="margin: 0 0 20px 0; font-size: 0.9em; line-height: 1.5; color: var(--text-light);">You answered ' + matches[0].questionsAnswered + ' of ' + matches[0].questionsTotal + ' questions. Questions you skipped are ignored, and so are those where a figure\'s position is unknown. The fewer questions a match is based on, the less it tells you.</p>';
+  html += '<p style="margin: 0 0 20px 0; font-size: 0.9em; line-height: 1.5; color: var(--text-light);">A figure is ranked only when at least ' + MIN_COMPARED_POLICIES + ' policies, and at least ' + (MIN_FIGURE_COVERAGE_RATIO * 100) + '% of the policies where its position is known, could be compared with your answers. ' + (insufficient.length > 0 ? 'The other figures are listed separately, without a percentage.' : '') + '</p>';
 
-  // Figure count selector
-  html += '<div style="margin-bottom: 20px; display: flex; align-items: center; gap: 10px;">';
-  html += '<label style="font-size: 0.9em; color: var(--text-light); font-weight: 600;">Show:</label>';
-  html += '<select id="historical-figure-count" onchange="' + onchangeFunc + '" style="font-family: \'Source Serif 4\', Georgia, serif; font-size: 0.9em; padding: 6px 12px; border: 2px solid var(--border-light); background: var(--card-bg); color: var(--text); cursor: pointer; border-radius: 3px;">';
-  html += '<option value="1"' + (figureCount === 1 ? ' selected' : '') + '>1 figure</option>';
-  html += '<option value="3"' + (figureCount === 3 ? ' selected' : '') + '>3 figures</option>';
-  html += '<option value="5"' + (figureCount === 5 ? ' selected' : '') + '>5 figures</option>';
-  html += '<option value="10"' + (figureCount === 10 ? ' selected' : '') + '>10 figures</option>';
-  html += '<option value="20"' + (figureCount === 20 ? ' selected' : '') + '>20 figures</option>';
-  html += '<option value="all"' + (figureCount === matches.length ? ' selected' : '') + '>All (' + matches.length + ')</option>';
-  html += '</select></div>';
+  if (ranked.length > 0) {
+    html += buildFigureCountSelectorHTML(figureCount, ranked.length, onchangeFunc);
+  } else {
+    html += '<p style="margin: 0 0 20px 0; line-height: 1.6;"><strong>No figure can be ranked yet.</strong> Answer more questions to see your matches.</p>';
+  }
 
   topMatches.forEach(match => {
     const f = match.figure;
@@ -871,6 +927,7 @@ function buildHistoricalFiguresHTML(matches, onchangeFunc) {
     html += '<div style="font-size: 0.75em; color: var(--text-light);">similarity</div>';
     html += '<div style="font-size: 0.8em; color: var(--text-light);">based on ' + match.questionsCompared + ' of ' + match.questionsTotal + ' questions</div>';
     html += '</div></div>';
+    html += '<p style="margin: 10px 0; font-size: 0.85em; color: var(--text-light);">Compared ' + match.comparedPolicies.length + ' policies (minimum ' + match.minCompared + ' for this figure) · ' + buildKnownPositionsText(match) + '</p>';
     html += '<p style="margin: 10px 0; line-height: 1.6;">' + f.description + '</p>';
     html += '<p style="margin: 10px 0; font-size: 0.9em; color: var(--text-light);"><strong>Ideology:</strong> ' + f.ideology + '</p>';
 
@@ -891,6 +948,7 @@ function buildHistoricalFiguresHTML(matches, onchangeFunc) {
     html += '</div></div>';
   });
 
+  html += buildInsufficientDataHTML(insufficient);
   html += '</div></div>';
   return html;
 }
@@ -898,7 +956,7 @@ function buildHistoricalFiguresHTML(matches, onchangeFunc) {
 // Show comparison modal (shared between quiz and editor)
 function showComparisonModal(figureId) {
   const match = displayedMatches.find(m => m.figure.id === figureId);
-  if (!match) { alert('Historical figure not found'); return; }
+  if (!match || !match.eligible) return;
   const figure = match.figure;
 
   const profileLabel = (typeof lastEditorProfile !== 'undefined' && lastEditorProfile) ? lastEditorProfile.label : 'Your Positions';

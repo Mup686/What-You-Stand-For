@@ -1099,6 +1099,7 @@ const REVERSE_POLICY_DICT = {
 
   .question-meta { font-size: 0.8em; text-transform: uppercase; letter-spacing: 2px; color: var(--text-light); margin-bottom: 8px; }
   .question-category { font-weight: 700; }
+  .choice-type { white-space: nowrap; }
 
   .question-text {
     font-family: 'Playfair Display', Georgia, serif;
@@ -1368,6 +1369,27 @@ const REVERSE_POLICY_DICT = {
 
   .btn-abstain { background: var(--border); color: var(--on-fill); font-weight: 600; }
   .btn-abstain.abstained { background: var(--card-bg); color: var(--text); border: 2px solid var(--border); }
+
+  /* Not applicable: blocked by another answer. Striped, so that it can't be mistaken for abstained. */
+  .btn-abstain:disabled, .abstain-dropdown-trigger:disabled, .btn-abstain.partly-abstained,
+  .abstain-dropdown-item.not-applicable, .abstain-dropdown-item.not-applicable input[type="checkbox"] {
+    --stripe: color-mix(in srgb, var(--text) 22%, transparent);
+    background-image: repeating-linear-gradient(45deg, transparent 0 5px, var(--stripe) 5px 7px);
+  }
+  .btn-abstain:disabled, .abstain-dropdown-trigger:disabled {
+    opacity: 1;
+    background-color: var(--bg);
+    color: color-mix(in srgb, var(--text) 55%, var(--bg));
+    border: 1px solid color-mix(in srgb, var(--text) 35%, var(--bg));
+    cursor: not-allowed;
+  }
+  /* Some parts not applicable, another one abstained: the abstained look with lighter stripes */
+  .btn-abstain.partly-abstained {
+    --stripe: color-mix(in srgb, var(--text) 13%, transparent);
+    background-color: var(--card-bg);
+    color: var(--text);
+    border: 2px dashed color-mix(in srgb, var(--text) 75%, var(--bg));
+  }
   
   /* Abstain dropdown container */
   .abstain-container {
@@ -1403,7 +1425,7 @@ const REVERSE_POLICY_DICT = {
     font-family: 'Source Serif 4', Georgia, serif;
   }
   
-  .abstain-dropdown-trigger:active {
+  .abstain-dropdown-trigger:not(:disabled):active {
     transform: scale(0.95);
   }
   
@@ -1463,6 +1485,19 @@ const REVERSE_POLICY_DICT = {
     text-decoration: line-through;
     color: var(--text-light);
   }
+  
+  .abstain-dropdown-item.not-applicable label { color: color-mix(in srgb, var(--text) 55%, var(--card-bg)); }
+  .abstain-dropdown-item.not-applicable input[type="checkbox"] {
+    appearance: none;
+    -webkit-appearance: none;
+    background-size: 6px 6px;
+    background-image: linear-gradient(45deg, transparent 42%, var(--stripe) 42% 58%, transparent 58%);
+    border: 2px solid color-mix(in srgb, var(--text) 40%, var(--card-bg));
+    border-radius: 2px;
+  }
+  .abstain-dropdown-item.not-applicable,
+  .abstain-dropdown-item.not-applicable input[type="checkbox"],
+  .abstain-dropdown-item.not-applicable label { cursor: not-allowed; }
 
   .results-header { text-align: center; margin-bottom: 35px; }
   .results-header h2 { font-family: 'Playfair Display', Georgia, serif; font-size: 2.2em; font-weight: 900; margin-bottom: 10px; }
@@ -1920,6 +1955,9 @@ function updateTimerDisplay() {
   el.textContent = `⏱ ${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
+// Shown after "Category · Subcategory" or "Part X of Y" when several answers can be chosen
+const MULTIPLE_CHOICE_LABEL = ' &middot; <span class="choice-type">Multiple choice</span>';
+
 function renderQuestion() {
   const q = questions[currentQuestion];
   const area = document.getElementById('question-area');
@@ -2072,7 +2110,7 @@ function renderQuestion() {
       const selectedPolicies = answers[sub.subId] || (isMulti ? [] : null);
 
       html += `<div class="sub-question${isDisabled ? ' sub-disabled' : ''}${isAbstained ? ' sub-abstained' : ''}">`;
-      html += `<div class="sub-label">Part ${si + 1} of ${q.questions.length}</div>`;
+      html += `<div class="sub-label">Part ${si + 1} of ${q.questions.length}${isMulti ? MULTIPLE_CHOICE_LABEL : ''}</div>`;
       html += `<div class="question-text">${sub.text}</div>`;
       
       if (isDisabled && disableMessage) {
@@ -2146,7 +2184,7 @@ function renderQuestion() {
     const selectedPolicies = answers[q.id] || (isMulti ? [] : null);
 
     let html = `<div style="text-align: right; margin-bottom: 8px;"><button class="btn-fill" onclick="saveProgress()" style="border: none; padding: 5px 13px; font-size: 0.85em; border-radius: 3px; font-family: inherit;">Save Progress</button></div>`;
-    html += `<div class="question-meta"><span class="question-category">${q.category}</span> &middot; ${q.subcategory}</div>`;
+    html += `<div class="question-meta"><span class="question-category">${q.category}</span> &middot; ${q.subcategory}${isMulti ? MULTIPLE_CHOICE_LABEL : ''}</div>`;
     html += `<div class="question-text">${q.text}`;
     if (q.questionTooltip) {
       html += ` <span class="tooltip-wrap"><span class="tooltip-icon">i</span><span class="tooltip-popup">${q.questionTooltip}</span></span>`;
@@ -2212,9 +2250,11 @@ function renderQuestion() {
     const debugSkip = getSettings().debugSkipWithoutAnswer === true;
     document.getElementById('btn-next').disabled = !(canAdvance || debugSkip);
 
-    // Show abstain as selected if all parts are abstained
-    const allAbstained = isQuestionAbstained(q);
-    abstainBtn.classList.toggle('abstained', allAbstained);
+    const abstainState = getAbstainState(q);
+    abstainBtn.disabled = abstainState === 'not-applicable';
+    abstainBtn.classList.toggle('abstained', abstainState === 'abstained');
+    abstainBtn.classList.toggle('partly-abstained', abstainState === 'partly-abstained');
+    document.getElementById('abstain-dropdown-trigger').disabled = abstainBtn.disabled;
     
     // Handle dropdown for double/triple questions
     if (q.type === 'double' || q.type === 'triple') {
@@ -2229,16 +2269,18 @@ function renderQuestion() {
 function populateAbstainDropdown(q) {
   const dropdown = document.getElementById('abstain-dropdown');
   const subQuestions = q.questions || [];
+  const applicableIds = getApplicableIds(q);
   
   let html = '';
   subQuestions.forEach((sub, index) => {
     const subId = sub.subId;
     const isAbstained = abstained[subId] || false;
+    const isApplicable = applicableIds.includes(subId);
     const subLabel = sub.text || `Part ${index + 1}`;
     
     html += `
-      <div class="abstain-dropdown-item ${isAbstained ? 'abstained' : ''}" data-sub-id="${subId}">
-        <input type="checkbox" id="abstain-check-${subId}" ${isAbstained ? 'checked' : ''} />
+      <div class="abstain-dropdown-item ${!isApplicable ? 'not-applicable' : isAbstained ? 'abstained' : ''}" data-sub-id="${subId}">
+        <input type="checkbox" id="abstain-check-${subId}" ${isAbstained ? 'checked' : ''} ${isApplicable ? '' : 'disabled'} />
         <label for="abstain-check-${subId}">${subLabel}</label>
       </div>
     `;
@@ -2268,6 +2310,7 @@ function populateAbstainDropdown(q) {
 }
 
 function showAbstainDropdown() {
+  if (document.getElementById('abstain-dropdown-trigger').disabled) return;
   if (abstainDropdownTimeout) {
     clearTimeout(abstainDropdownTimeout);
     abstainDropdownTimeout = null;
@@ -2295,13 +2338,6 @@ function toggleSubQuestionAbstain(subId, shouldAbstain) {
   const item = document.querySelector(`.abstain-dropdown-item[data-sub-id="${subId}"]`);
   if (item) {
     item.classList.toggle('abstained', shouldAbstain);
-  }
-  
-  // Check if all subquestions are now abstained
-  const q = questions[currentQuestion];
-  if (q.type === 'double' || q.type === 'triple') {
-    const allAbstained = isQuestionAbstained(q);
-    document.getElementById('btn-abstain').classList.toggle('abstained', allAbstained);
   }
   
   // Re-render to update the question display
@@ -2427,12 +2463,26 @@ function isQuestionAnswered(q) {
   return (answers[q.id] && answers[q.id].length > 0) || abstained[q.id];
 }
 
-function isQuestionAbstained(q) {
-  if (q.type === 'intro') return false;
-  if (q.type === 'double') {
-    return q.questions.every(sub => abstained[sub.subId]);
+// Ids of the question, or of its parts, that earlier answers didn't make inapplicable
+function getApplicableIds(q) {
+  const disabled = getDisabledQuestions();
+  if (disabled.has(q.id)) return [];
+  const ids = q.type === 'double' ? q.questions.map(sub => sub.subId) : [q.id];
+  return ids.filter(id => !disabled.has(id));
+}
+
+// State of the Abstain button:
+//   'not-applicable'    the whole question is not applicable
+//   'partly-abstained'  some parts are not applicable, and at least one of the others is abstained
+//   'abstained'         everything is abstained
+//   'none'              anything else
+function getAbstainState(q) {
+  const applicableIds = getApplicableIds(q);
+  if (applicableIds.length === 0) return 'not-applicable';
+  if (applicableIds.length < questionWeight(q)) {
+    return applicableIds.some(id => abstained[id]) ? 'partly-abstained' : 'none';
   }
-  return !!abstained[q.id];
+  return applicableIds.every(id => abstained[id]) ? 'abstained' : 'none';
 }
 
 // Count real number of sub-questions in a question entry
@@ -2460,25 +2510,14 @@ function abstainQuestion() {
   const q = questions[currentQuestion];
   if (q.type === 'intro') return;
 
-  if (q.type === 'double') {
-    const allAbstained = isQuestionAbstained(q);
-    q.questions.forEach(sub => {
-      if (allAbstained) {
-        // Un-abstain all
-        delete abstained[sub.subId];
-      } else {
-        // Abstain all and clear answers
-        delete answers[sub.subId];
-        abstained[sub.subId] = true;
-      }
-    });
+  const state = getAbstainState(q);
+  if (state === 'not-applicable') return;
+  if (state === 'none') {
+    // Abstain from everything. Clearing the answers makes all parts applicable again.
+    const ids = q.type === 'double' ? q.questions.map(sub => sub.subId) : [q.id];
+    ids.forEach(id => { delete answers[id]; abstained[id] = true; });
   } else {
-    if (abstained[q.id]) {
-      delete abstained[q.id];
-    } else {
-      delete answers[q.id];
-      abstained[q.id] = true;
-    }
+    getApplicableIds(q).forEach(id => delete abstained[id]);
   }
   
   // Auto-save progress if enabled
@@ -3153,5 +3192,5 @@ document.addEventListener('keydown', function(e) {
   }
 });
 </script>
-</body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a72385d8ba0b5efa',t:'MTc5ODY1OTY5NQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a72385d8ba0b5efa',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
