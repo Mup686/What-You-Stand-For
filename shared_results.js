@@ -715,11 +715,46 @@ function getDisabledQuestionsShared(answers, questionsList) {
   return disabled;
 }
 
+// Coverage and grading constants for historical-figure matching
+const MATCHER_MIN_COMPARED_POLICIES = 30;
+const MATCHER_MIN_FIGURE_COVERAGE_RATIO = 0.20;
+const MATCHER_MIN_COMPARED_QUESTIONS = 30;
+const MATCHER_GRADE_EXACT = 1.0;
+const MATCHER_GRADE_SIMILAR = 0.70;
+const MATCHER_GRADE_PARTIAL_FLOOR = 0.5;
+
+// Source definitions by id, including metadata needed for graded multi-answer matching
+function buildQuestionSourceMap() {
+  const map = new Map();
+  questions.filter(q => q.type !== 'intro').forEach(q => {
+    map.set(String(q.id), Object.assign({}, q, { category: q.category, subcategory: q.subcategory }));
+    (q.questions || []).forEach(sub => {
+      map.set(String(sub.subId), Object.assign({}, sub, {
+        category: sub.category || q.category,
+        subcategory: sub.subcategory || q.subcategory
+      }));
+    });
+  });
+  return map;
+}
+
 // All questions as a flat list, with the parts of multi-part questions as separate entries
 function listAllQuestions() {
+  const sourceById = buildQuestionSourceMap();
   return questions.filter(q => q.type !== 'intro').flatMap(q => q.type === 'double'
-    ? q.questions.map(sub => ({ id: sub.subId, options: sub.options }))
-    : [{ id: q.id, options: q.options }]);
+    ? q.questions.map(sub => {
+      const src = sourceById.get(String(sub.subId)) || {};
+      return {
+        id: sub.subId, options: sub.options, type: src.type,
+        exclusiveIndex: src.exclusiveIndex, mutualExclusion: src.mutualExclusion || [],
+        category: src.category, subcategory: src.subcategory
+      };
+    })
+    : [{
+      id: q.id, options: q.options, type: q.type,
+      exclusiveIndex: q.exclusiveIndex, mutualExclusion: q.mutualExclusion || [],
+      category: q.category, subcategory: q.subcategory
+    }]);
 }
 
 // Ids of the questions the user answered. Questions are recognised by the chosen policies, because
@@ -737,71 +772,188 @@ function findAnsweredQuestions(answers, allQuestions) {
   return answered;
 }
 
-// A figure is ranked only if enough of its policies were compared: at least this many...
-const MIN_COMPARED_POLICIES = 30;
-// ...and at least this share of the policies where the figure's position is known
-const MIN_FIGURE_COVERAGE_RATIO = 0.20;
+// Map each leaf question id to the set of policies the user checked for it. Uses the same
+// policy-membership resolution as findAnsweredQuestions so legacy answer keys still work.
+function resolveUserPoliciesByQuestion(answers, allQuestions) {
+  const byQuestion = new Map();
+  Object.entries(answers).forEach(([id, policies]) => {
+    if (!Array.isArray(policies)) return;
+    policies.forEach(policy => {
+      const offeredBy = allQuestions.filter(q => q.options.some(o => o.policies.includes(policy)));
+      const sameId = offeredBy.filter(q => String(q.id) === id);
+      (sameId.length > 0 ? sameId : offeredBy).forEach(q => {
+        if (!byQuestion.has(q.id)) byQuestion.set(q.id, new Set());
+        byQuestion.get(q.id).add(policy);
+      });
+    });
+  });
+  return byQuestion;
+}
 
-// How many of a figure's positions are known, and how many must be compared to rank it
+// Coverage of a historical figure's policy coding
 function figureCoverage(figure) {
-  const positions = Object.values(figure.policies);
-  const trueCount = positions.filter(p => p === true).length;
-  const falseCount = positions.filter(p => p === false).length;
+  const values = Object.values(figure.policies || {});
+  const trueCount = values.filter(v => v === true).length;
+  const falseCount = values.filter(v => v === false).length;
   const nonNull = trueCount + falseCount;
-  const minCompared = Math.max(MIN_COMPARED_POLICIES, Math.ceil(nonNull * MIN_FIGURE_COVERAGE_RATIO));
-  return { nonNull, trueCount, falseCount, minCompared };
+  return {
+    total: values.length,
+    trueCount,
+    falseCount,
+    nonNull,
+    minCompared: Math.max(
+      MATCHER_MIN_COMPARED_POLICIES,
+      Math.ceil(nonNull * MATCHER_MIN_FIGURE_COVERAGE_RATIO)
+    )
+  };
+}
+
+// Declared "similar excluding" option pairs, as pairs of policy sets
+function getSimilarPolicyPairs(question) {
+  return (question.mutualExclusion || []).map(([a, b]) => {
+    const optA = question.options[a];
+    const optB = question.options[b];
+    return [
+      new Set(optA && optA.policies ? optA.policies : []),
+      new Set(optB && optB.policies ? optB.policies : [])
+    ];
+  });
+}
+
+// Grade one answered question: exact 1.00, declared similar pair 0.70,
+// partial overlap 0.5 + 0.5 * Jaccard (never full disagreement), otherwise 0.00.
+function gradeQuestionAgreement(userPolicies, figurePolicies, similarPairs) {
+  const common = [...userPolicies].filter(p => figurePolicies.has(p));
+  if (common.length > 0) {
+    if (userPolicies.size === figurePolicies.size && common.length === userPolicies.size) {
+      return { score: MATCHER_GRADE_EXACT, gradeLabel: 'Exact agreement' };
+    }
+    const union = new Set([...userPolicies, ...figurePolicies]);
+    const jaccard = common.length / union.size;
+    return {
+      score: MATCHER_GRADE_PARTIAL_FLOOR + (1 - MATCHER_GRADE_PARTIAL_FLOOR) * jaccard,
+      gradeLabel: 'Partial agreement'
+    };
+  }
+  const userList = [...userPolicies];
+  const figureList = [...figurePolicies];
+  const isSimilar = similarPairs.some(([a, b]) =>
+    (userList.some(p => a.has(p)) && figureList.some(p => b.has(p))) ||
+    (userList.some(p => b.has(p)) && figureList.some(p => a.has(p)))
+  );
+  if (isSimilar) return { score: MATCHER_GRADE_SIMILAR, gradeLabel: 'Similar agreement' };
+  return { score: 0, gradeLabel: 'Disagreement' };
 }
 
 // Match the user's answers against historical figures. Questions the user skipped are ignored,
 // and so are policies where the figure's position is unknown or that both sides oppose.
-// Figures with too few compared policies come last, with `eligible: false`, and must not be ranked.
+// Agreement is graded per question so multi-answer questions cannot dominate by tick count.
 function matchHistoricalFigures(answers) {
   if (typeof historicalFigures === 'undefined' || historicalFigures.length === 0) return [];
   const allQuestions = listAllQuestions();
   const answeredIds = findAnsweredQuestions(answers, allQuestions);
   const answeredQuestions = allQuestions.filter(q => answeredIds.has(q.id));
-  const userPolicies = new Set(Object.values(answers).filter(Array.isArray).flat());
+  const userByQuestion = resolveUserPoliciesByQuestion(answers, allQuestions);
+  const similarPairsByQuestion = new Map(
+    allQuestions.map(q => [q.id, getSimilarPolicyPairs(q)])
+  );
+  const offeredPolicies = new Set();
+  answeredQuestions.forEach(q => q.options.forEach(o => o.policies.forEach(p => offeredPolicies.add(p))));
+  const selectedPolicies = new Set();
+  userByQuestion.forEach(policies => policies.forEach(p => selectedPolicies.add(p)));
 
   const matches = [];
   historicalFigures.forEach(figure => {
     const compared = new Map(); // policy -> { policy, figureValue, userHasPolicy, agreement }
+    const comparedQuestions = [];
+    let scoreSum = 0;
     let questionsCompared = 0;
+    let exactAgreements = 0;
+    let similarAgreements = 0;
+    let partialAgreements = 0;
+    let disagreements = 0;
+
     answeredQuestions.forEach(q => {
+      const userPolicies = userByQuestion.get(q.id) || new Set();
+      if (userPolicies.size === 0) return;
+
+      const figurePolicies = new Set();
       let isCompared = false;
       q.options.forEach(option => option.policies.forEach(policy => {
         const figureValue = figure.policies[policy];
         const userHasPolicy = userPolicies.has(policy);
+        if (figureValue === true) figurePolicies.add(policy);
         if (figureValue !== true && figureValue !== false) return; // Unknown position
         if (figureValue === false && !userHasPolicy) return; // Both oppose
         isCompared = true;
-        compared.set(policy, { policy, figureValue, userHasPolicy, agreement: figureValue && userHasPolicy });
+        compared.set(policy, {
+          policy,
+          figureValue,
+          userHasPolicy,
+          agreement: figureValue === true && userHasPolicy
+        });
       }));
-      if (isCompared) questionsCompared++;
+      if (!isCompared) return;
+
+      const grade = gradeQuestionAgreement(
+        userPolicies, figurePolicies, similarPairsByQuestion.get(q.id) || []
+      );
+      scoreSum += grade.score;
+      questionsCompared++;
+      if (grade.score === MATCHER_GRADE_EXACT) exactAgreements++;
+      else if (grade.score === MATCHER_GRADE_SIMILAR) similarAgreements++;
+      else if (grade.score > 0) partialAgreements++;
+      else disagreements++;
+
+      const samplePolicy = [...compared.keys()].find(p => policiesDB[p]);
+      const policyData = samplePolicy ? policiesDB[samplePolicy] : null;
+      comparedQuestions.push({
+        id: q.id,
+        category: policyData ? policyData.category : q.category,
+        subcategory: policyData ? policyData.subcategory : q.subcategory,
+        userPolicies: [...userPolicies],
+        figurePolicies: [...figurePolicies],
+        score: grade.score,
+        gradeLabel: grade.gradeLabel
+      });
     });
 
+    if (scoreSum === 0) return;
     const comparedPolicies = [...compared.values()];
-    const agreements = comparedPolicies.filter(p => p.agreement).length;
-    if (agreements === 0) return;
-    const coverage = figureCoverage(figure);
+    const cov = figureCoverage(figure);
+    const eligible = comparedPolicies.length >= cov.minCompared &&
+      questionsCompared >= MATCHER_MIN_COMPARED_QUESTIONS;
+
     matches.push({
       figure,
-      eligible: comparedPolicies.length >= coverage.minCompared,
-      minCompared: coverage.minCompared,
-      figureNonNull: coverage.nonNull,
-      figureTrue: coverage.trueCount,
-      figureFalse: coverage.falseCount,
-      figureCoveragePct: coverage.nonNull / Object.keys(figure.policies).length * 100,
-      similarity: agreements / comparedPolicies.length * 100,
-      agreements,
-      disagreements: comparedPolicies.length - agreements,
+      similarity: scoreSum / questionsCompared * 100,
+      scoreSum,
+      agreements: exactAgreements + similarAgreements + partialAgreements,
+      exactAgreements,
+      similarAgreements,
+      partialAgreements,
+      disagreements,
       comparedPolicies,
+      comparedQuestions,
+      eligible,
+      figureNonNull: cov.nonNull,
+      figureTrue: cov.trueCount,
+      figureFalse: cov.falseCount,
+      figureCoveragePct: cov.total > 0 ? cov.nonNull / cov.total * 100 : 0,
+      minCompared: cov.minCompared,
       questionsCompared,
       questionsAnswered: answeredQuestions.length,
-      questionsTotal: allQuestions.length
+      questionsTotal: allQuestions.length,
+      policiesOffered: offeredPolicies.size,
+      policiesSelected: selectedPolicies.size
     });
   });
-  // Eligible figures first. On equal similarity, the match based on more questions comes first
-  matches.sort((a, b) => b.eligible - a.eligible || b.similarity - a.similarity || b.questionsCompared - a.questionsCompared);
+  // Eligible matches first, then by similarity and questions compared; ineligible last
+  matches.sort((a, b) =>
+    Number(b.eligible) - Number(a.eligible) ||
+    b.similarity - a.similarity ||
+    b.questionsCompared - a.questionsCompared
+  );
   return matches;
 }
 
@@ -816,30 +968,29 @@ function getFigureCount(matches) {
 
 // Build category-level breakdown HTML for a match
 function buildCategoryBreakdownHTML(match) {
-  if (!match.eligible) return ''; // Too few compared policies for meaningful percentages
+  if (!match.eligible) return '';
   const categoryStats = {};
   ['Governance', 'Economy', 'World', 'Culture & Social Issues'].forEach(cat => {
-    categoryStats[cat] = { agreements: 0, total: 0 };
+    categoryStats[cat] = { scoreSum: 0, count: 0 };
   });
-  match.comparedPolicies.forEach(({ policy, agreement }) => {
-    const policyData = policiesDB[policy];
-    if (!policyData || !categoryStats[policyData.category]) return;
-    categoryStats[policyData.category].total++;
-    if (agreement) categoryStats[policyData.category].agreements++;
+  (match.comparedQuestions || []).forEach(({ category, score }) => {
+    if (!categoryStats[category]) return;
+    categoryStats[category].scoreSum += score;
+    categoryStats[category].count++;
   });
   const catDisplayNames = { 'Governance': 'Governance', 'Economy': 'Economy', 'World': 'Foreign', 'Culture & Social Issues': 'Social' };
   const catColors = { 'Governance': 'var(--cat-governance)', 'Economy': 'var(--cat-economy)', 'World': 'var(--cat-world)', 'Culture & Social Issues': 'var(--cat-culture)' };
   let html = '<div style="margin: 15px 0;"><div style="margin-top: 10px; font-size: 0.9em;">';
   ['Governance', 'Economy', 'World', 'Culture & Social Issues'].forEach(cat => {
     const stats = categoryStats[cat];
-    const percentage = stats.total > 0 ? (stats.agreements / stats.total * 100).toFixed(0) : null;
+    const percentage = stats.count > 0 ? (stats.scoreSum / stats.count * 100).toFixed(0) : null;
     const color = catColors[cat];
     html += '<div style="margin-top: 8px; display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: var(--card-bg); border-left: 3px solid ' + color + ';">';
-    html += '<span style="font-weight: 600; color: ' + color + ';">' + catDisplayNames[cat] + '</span>';
+    html += '<span style="font-weight: 600; color: ' + color + ';">' + catDisplayNames[cat] + (stats.count > 0 ? ' (' + stats.count + ' questions)' : '') + '</span>';
     if (percentage === null) {
       html += '<span style="font-size: 0.9em; font-style: italic; color: var(--text-light);">not compared</span>';
     } else {
-      html += '<span style="font-weight: 700; font-size: 1.1em; color: ' + (percentage >= 70 ? 'var(--cat-economy)' : percentage >= 50 ? 'var(--text)' : 'var(--accent)') + ';">' + percentage + '%</span>';
+      html += '<span style="font-weight: 700; font-size: 1.1em; color: ' + (percentage >= 70 ? 'var(--cat-economy)' : percentage >= 50 ? 'var(--text)' : 'var(--accent)') + ';\">' + percentage + '%</span>';
     }
     html += '</div>';
   });
@@ -847,44 +998,8 @@ function buildCategoryBreakdownHTML(match) {
   return html;
 }
 
-// Ranked matches currently on the page, used by the comparison modal
+// Matches currently on the page, used by the comparison modal
 let displayedMatches = [];
-
-// Build the "Show: N figures" selector
-function buildFigureCountSelectorHTML(figureCount, rankedCount, onchangeFunc) {
-  let html = '<div style="margin-bottom: 20px; display: flex; align-items: center; gap: 10px;">';
-  html += '<label style="font-size: 0.9em; color: var(--text-light); font-weight: 600;">Show:</label>';
-  html += '<select id="historical-figure-count" onchange="' + onchangeFunc + '" style="font-family: \'Source Serif 4\', Georgia, serif; font-size: 0.9em; padding: 6px 12px; border: 2px solid var(--border-light); background: var(--card-bg); color: var(--text); cursor: pointer; border-radius: 3px;">';
-  html += '<option value="1"' + (figureCount === 1 ? ' selected' : '') + '>1 figure</option>';
-  html += '<option value="3"' + (figureCount === 3 ? ' selected' : '') + '>3 figures</option>';
-  html += '<option value="5"' + (figureCount === 5 ? ' selected' : '') + '>5 figures</option>';
-  html += '<option value="10"' + (figureCount === 10 ? ' selected' : '') + '>10 figures</option>';
-  html += '<option value="20"' + (figureCount === 20 ? ' selected' : '') + '>20 figures</option>';
-  html += '<option value="all"' + (figureCount === rankedCount ? ' selected' : '') + '>All (' + rankedCount + ')</option>';
-  html += '</select></div>';
-  return html;
-}
-
-// Build the list of figures that can't be ranked, because too few of their policies were compared
-function buildInsufficientDataHTML(insufficient) {
-  if (insufficient.length === 0) return '';
-  let html = '<div style="margin-top: 30px; padding-top: 20px; border-top: 2px solid var(--border-light);">';
-  html += '<h3 style="font-family: \'Playfair Display\', Georgia, serif; font-size: 1.15em; font-weight: 700; margin: 0 0 6px 0;">Insufficient comparable data</h3>';
-  html += '<p style="margin: 0 0 12px 0; font-size: 0.9em; line-height: 1.5; color: var(--text-light);">Too few policies could be compared to rank these figures.</p>';
-  insufficient.forEach(match => {
-    const f = match.figure;
-    html += '<div style="margin-top: 8px; padding: 10px 15px; border: 1px solid var(--border-light); background: var(--bg);">';
-    html += '<div><strong>' + f.name + '</strong> <span style="font-size: 0.9em; color: var(--text-light);">' + f.era + '</span></div>';
-    html += '<div style="margin-top: 4px; font-size: 0.85em; color: var(--text-light);">Compared ' + match.comparedPolicies.length + ' policies; needs at least ' + match.minCompared + ' · ' + buildKnownPositionsText(match) + '</div>';
-    html += '</div>';
-  });
-  html += '</div>';
-  return html;
-}
-
-function buildKnownPositionsText(match) {
-  return 'position known on ' + match.figureNonNull + ' of ' + Object.keys(match.figure.policies).length + ' policies';
-}
 
 // Build historical figures section HTML
 function buildHistoricalFiguresHTML(matches, onchangeFunc) {
@@ -904,51 +1019,74 @@ function buildHistoricalFiguresHTML(matches, onchangeFunc) {
   html += '<strong>⚠️ Note:</strong> This feature is still in progress and should not be taken too seriously. The historical figure profiles likely contain many errors and oversimplisations — mapping complex thinkers onto 621 fixed policy options inevitably distorts their views. The matching algorithm is experimental and results are indicative at best.';
   html += '</p></div>';
 
-  html += '<p style="margin: 0 0 20px 0; font-size: 0.9em; line-height: 1.5; color: var(--text-light);">You answered ' + matches[0].questionsAnswered + ' of ' + matches[0].questionsTotal + ' questions. Questions you skipped are ignored, and so are those where a figure\'s position is unknown. The fewer questions a match is based on, the less it tells you.</p>';
-  html += '<p style="margin: 0 0 20px 0; font-size: 0.9em; line-height: 1.5; color: var(--text-light);">A figure is ranked only when at least ' + MIN_COMPARED_POLICIES + ' policies, and at least ' + (MIN_FIGURE_COVERAGE_RATIO * 100) + '% of the policies where its position is known, could be compared with your answers. ' + (insufficient.length > 0 ? 'The other figures are listed separately, without a percentage.' : '') + '</p>';
+  const first = matches[0];
+  html += '<p style="margin: 0 0 10px 0; font-size: 0.9em; line-height: 1.5; color: var(--text-light);">You answered ' + first.questionsAnswered + ' of ' + first.questionsTotal + ' questions (' + first.policiesSelected + ' of ' + first.policiesOffered + ' policies offered in those questions). Questions you skipped are ignored, as are those where a figure\'s position is unknown or both oppose. On multi-answer questions, agreement is graded: exact match 100%, similar alternative 70%, partial overlap 50–100% (never a full disagreement), and 0% only when no answer is in common.</p>';
+  html += '<p style="margin: 0 0 20px 0; font-size: 0.9em; line-height: 1.5; color: var(--text-light);">A figure is ranked only when at least 30 policies, 20% of that figure\'s coded policies, and 30 questions were compared. Figures below that threshold are listed separately as insufficient comparable data.</p>';
 
-  if (ranked.length > 0) {
-    html += buildFigureCountSelectorHTML(figureCount, ranked.length, onchangeFunc);
+  if (topMatches.length > 0) {
+    // Figure count selector
+    html += '<div style="margin-bottom: 20px; display: flex; align-items: center; gap: 10px;">';
+    html += '<label style="font-size: 0.9em; color: var(--text-light); font-weight: 600;">Show:</label>';
+    html += '<select id="historical-figure-count" onchange="' + onchangeFunc + '" style="font-family: \'Source Serif 4\', Georgia, serif; font-size: 0.9em; padding: 6px 12px; border: 2px solid var(--border-light); background: var(--card-bg); color: var(--text); cursor: pointer; border-radius: 3px;">';
+    html += '<option value="1"' + (figureCount === 1 ? ' selected' : '') + '>1 figure</option>';
+    html += '<option value="3"' + (figureCount === 3 ? ' selected' : '') + '>3 figures</option>';
+    html += '<option value="5"' + (figureCount === 5 ? ' selected' : '') + '>5 figures</option>';
+    html += '<option value="10"' + (figureCount === 10 ? ' selected' : '') + '>10 figures</option>';
+    html += '<option value="20"' + (figureCount === 20 ? ' selected' : '') + '>20 figures</option>';
+    html += '<option value="all"' + (figureCount === ranked.length ? ' selected' : '') + '>All (' + ranked.length + ')</option>';
+    html += '</select></div>';
+
+    topMatches.forEach(match => {
+      const f = match.figure;
+      const isControversial = f.id.includes('hitler') || f.id.includes('stalin');
+      html += '<div style="margin-bottom: 25px; padding: 15px; border: 2px solid var(--border-light); background: var(--bg);">';
+      html += '<div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 10px;">';
+      html += '<div>';
+      html += '<h3 style="font-family: \'Playfair Display\', Georgia, serif; font-size: 1.3em; font-weight: 700; margin: 0;">' + f.name + '</h3>';
+      html += '<p style="font-size: 0.9em; color: var(--text-light); margin: 5px 0 0 0;">' + f.era + ' · ' + f.nationality + '</p>';
+      html += '</div>';
+      html += '<div style="text-align: right; flex-shrink: 0; max-width: 35%; margin-left: 15px;">';
+      html += '<div style="font-size: 1.8em; font-weight: 700; color: var(--accent); font-family: \'Playfair Display\', Georgia, serif;">' + match.similarity.toFixed(1) + '%</div>';
+      html += '<div style="font-size: 0.75em; color: var(--text-light);">similarity</div>';
+      html += '<div style="font-size: 0.8em; color: var(--text-light);">based on ' + match.questionsCompared + ' of ' + match.questionsTotal + ' questions</div>';
+      html += '</div></div>';
+      html += '<p style="margin: 10px 0; line-height: 1.6;">' + f.description + '</p>';
+      html += '<p style="margin: 10px 0; font-size: 0.9em; color: var(--text-light);"><strong>Ideology:</strong> ' + f.ideology + '</p>';
+
+      if (isControversial) {
+        html += '<div style="margin: 15px 0; padding: 12px; background: #fff3cd; border-left: 4px solid #ffc107; border-radius: 3px;">';
+        html += '<p style="margin: 0; font-size: 0.9em; line-height: 1.5; color: #856404;">';
+        html += '<strong>⚠️ Important:</strong> This match is based purely on policy positions and does not reflect endorsement of this figure\'s actions, including atrocities, human rights violations, or harmful ideologies. Historical context matters.';
+        html += '</p></div>';
+      }
+
+      html += buildCategoryBreakdownHTML(match);
+
+      html += '<div style="margin-top: 15px; text-align: center;">';
+      html += '<button class="btn-accent" onclick="showComparisonModal(\'' + f.id + '\')" style="padding: 8px 20px; border: none; border-radius: 4px; font-family: \'Source Serif 4\', Georgia, serif; font-size: 0.9em; font-weight: 600;">Compare Details</button>';
+      html += '</div>';
+      html += '<div style="margin-top: 10px; font-size: 0.85em; color: var(--text-light);">';
+      html += 'Compared ' + match.questionsCompared + ' questions · ' + match.comparedPolicies.length + ' policies (minimum ' + match.minCompared + ' for this figure) · figure coded on ' + match.figureNonNull + ' of 621 policies';
+      html += '<br>' + match.agreements + ' agreements (' + match.exactAgreements + ' exact, ' + match.similarAgreements + ' similar, ' + match.partialAgreements + ' partial) · ' + match.disagreements + ' disagreements';
+      html += '</div></div>';
+    });
   } else {
-    html += '<p style="margin: 0 0 20px 0; line-height: 1.6;"><strong>No figure can be ranked yet.</strong> Answer more questions to see your matches.</p>';
+    html += '<p style="margin: 0 0 20px 0; font-size: 0.9em; font-style: italic; color: var(--text-light);">No figure has enough comparable data to be ranked yet.</p>';
   }
 
-  topMatches.forEach(match => {
-    const f = match.figure;
-    const isControversial = f.id.includes('hitler') || f.id.includes('stalin');
-    html += '<div style="margin-bottom: 25px; padding: 15px; border: 2px solid var(--border-light); background: var(--bg);">';
-    html += '<div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 10px;">';
-    html += '<div>';
-    html += '<h3 style="font-family: \'Playfair Display\', Georgia, serif; font-size: 1.3em; font-weight: 700; margin: 0;">' + f.name + '</h3>';
-    html += '<p style="font-size: 0.9em; color: var(--text-light); margin: 5px 0 0 0;">' + f.era + ' · ' + f.nationality + '</p>';
+  if (insufficient.length > 0) {
+    html += '<div style="margin-top: 25px; padding: 15px; border: 1px dashed var(--border-light); background: var(--bg);">';
+    html += '<h4 style="margin: 0 0 12px 0; font-size: 1em;">Insufficient comparable data</h4>';
+    html += '<p style="margin: 0 0 12px 0; font-size: 0.85em; color: var(--text-light);">These figures are not ranked because too few policies or questions could be compared. No similarity percentage is shown.</p>';
+    insufficient.forEach(match => {
+      const f = match.figure;
+      html += '<div style="margin-bottom: 8px; font-size: 0.85em; color: var(--text-light);">';
+      html += '<strong>' + f.name + '</strong> (' + f.era + ') — compared ' + match.comparedPolicies.length + ' of at least ' + match.minCompared + ' policies and ' + match.questionsCompared + ' of 30 questions; figure coded on ' + match.figureNonNull + ' of 621 policies';
+      html += '</div>';
+    });
     html += '</div>';
-    html += '<div style="text-align: right; flex-shrink: 0; max-width: 35%; margin-left: 15px;">';
-    html += '<div style="font-size: 1.8em; font-weight: 700; color: var(--accent); font-family: \'Playfair Display\', Georgia, serif;">' + match.similarity.toFixed(1) + '%</div>';
-    html += '<div style="font-size: 0.75em; color: var(--text-light);">similarity</div>';
-    html += '<div style="font-size: 0.8em; color: var(--text-light);">based on ' + match.questionsCompared + ' of ' + match.questionsTotal + ' questions</div>';
-    html += '</div></div>';
-    html += '<p style="margin: 10px 0; font-size: 0.85em; color: var(--text-light);">Compared ' + match.comparedPolicies.length + ' policies (minimum ' + match.minCompared + ' for this figure) · ' + buildKnownPositionsText(match) + '</p>';
-    html += '<p style="margin: 10px 0; line-height: 1.6;">' + f.description + '</p>';
-    html += '<p style="margin: 10px 0; font-size: 0.9em; color: var(--text-light);"><strong>Ideology:</strong> ' + f.ideology + '</p>';
+  }
 
-    if (isControversial) {
-      html += '<div style="margin: 15px 0; padding: 12px; background: #fff3cd; border-left: 4px solid #ffc107; border-radius: 3px;">';
-      html += '<p style="margin: 0; font-size: 0.9em; line-height: 1.5; color: #856404;">';
-      html += '<strong>⚠️ Important:</strong> This match is based purely on policy positions and does not reflect endorsement of this figure\'s actions, including atrocities, human rights violations, or harmful ideologies. Historical context matters.';
-      html += '</p></div>';
-    }
-
-    html += buildCategoryBreakdownHTML(match);
-
-    html += '<div style="margin-top: 15px; text-align: center;">';
-    html += '<button class="btn-accent" onclick="showComparisonModal(\'' + f.id + '\')" style="padding: 8px 20px; border: none; border-radius: 4px; font-family: \'Source Serif 4\', Georgia, serif; font-size: 0.9em; font-weight: 600;">Compare Details</button>';
-    html += '</div>';
-    html += '<div style="margin-top: 10px; font-size: 0.85em; color: var(--text-light);">';
-    html += 'Compared ' + match.comparedPolicies.length + ' policies · ' + match.agreements + ' agreements · ' + match.disagreements + ' disagreements';
-    html += '</div></div>';
-  });
-
-  html += buildInsufficientDataHTML(insufficient);
   html += '</div></div>';
   return html;
 }
@@ -956,7 +1094,10 @@ function buildHistoricalFiguresHTML(matches, onchangeFunc) {
 // Show comparison modal (shared between quiz and editor)
 function showComparisonModal(figureId) {
   const match = displayedMatches.find(m => m.figure.id === figureId);
-  if (!match || !match.eligible) return;
+  if (!match || !match.eligible) {
+    if (!match) alert('Historical figure not found');
+    return;
+  }
   const figure = match.figure;
 
   const profileLabel = (typeof lastEditorProfile !== 'undefined' && lastEditorProfile) ? lastEditorProfile.label : 'Your Positions';
@@ -979,7 +1120,8 @@ function showComparisonModal(figureId) {
   header.style.cssText = 'margin-bottom: 25px; padding-bottom: 15px; border-bottom: 2px solid var(--border-light);';
   header.innerHTML = '<h2 style="font-family: \'Playfair Display\', Georgia, serif; font-size: 1.8em; margin: 0 0 10px 0;">Policy Comparison</h2>' +
     '<p style="font-size: 1.1em; color: var(--text-light); margin: 0;"><strong>' + figure.name + '</strong> (' + figure.era + ') vs. ' + escapeHtml(profileLabel) + '</p>' +
-    '<p style="font-size: 0.9em; color: var(--text-light); margin: 5px 0 0 0;">' + match.similarity.toFixed(1) + '% similarity, based on ' + match.questionsCompared + ' of ' + match.questionsTotal + ' questions</p>';
+    '<p style="font-size: 0.9em; color: var(--text-light); margin: 5px 0 0 0;">' + match.similarity.toFixed(1) + '% similarity, based on ' + match.questionsCompared + ' of ' + match.questionsTotal + ' questions</p>' +
+    '<p style="font-size: 0.85em; color: var(--text-light); margin: 5px 0 0 0;">' + match.exactAgreements + ' exact · ' + match.similarAgreements + ' similar · ' + match.partialAgreements + ' partial · ' + match.disagreements + ' disagreements</p>';
   modalContent.appendChild(header);
 
   const categories = ['Governance', 'Economy', 'World', 'Culture & Social Issues'];
@@ -994,10 +1136,9 @@ function showComparisonModal(figureId) {
     catDiv.appendChild(catHeader);
 
     const subcategories = {};
-    match.comparedPolicies.forEach(item => {
-      const policyData = policiesDB[item.policy];
-      if (!policyData || policyData.category !== category) return;
-      const subcat = policyData.subcategory;
+    (match.comparedQuestions || []).forEach(item => {
+      if (item.category !== category) return;
+      const subcat = item.subcategory;
       if (!subcategories[subcat]) subcategories[subcat] = [];
       subcategories[subcat].push(item);
     });
@@ -1017,20 +1158,18 @@ function showComparisonModal(figureId) {
       const policyList = document.createElement('div');
       policyList.style.cssText = 'margin-left: 15px;';
 
-      subcategories[subcat].forEach(({ policy, figureValue, userHasPolicy, agreement }) => {
+      subcategories[subcat].forEach(({ userPolicies, figurePolicies, score, gradeLabel }) => {
+        const gradeColor = score >= MATCHER_GRADE_SIMILAR ? 'var(--cat-economy)' : score > 0 ? 'var(--text)' : 'var(--accent)';
         const policyDiv = document.createElement('div');
-        policyDiv.style.cssText = 'margin-bottom: 8px; padding: 8px; background: var(--card-bg); border-left: 3px solid ' + (agreement ? 'var(--cat-economy)' : 'var(--accent)') + ';';
-        const policyName = document.createElement('div');
-        policyName.style.cssText = 'font-weight: 600; font-size: 0.95em; margin-bottom: 4px;';
-        policyName.textContent = policy;
-        policyDiv.appendChild(policyName);
+        policyDiv.style.cssText = 'margin-bottom: 8px; padding: 8px; background: var(--card-bg); border-left: 3px solid ' + gradeColor + ';';
+        const gradeLine = document.createElement('div');
+        gradeLine.style.cssText = 'font-weight: 600; font-size: 0.95em; margin-bottom: 4px; color: ' + gradeColor + ';';
+        gradeLine.textContent = gradeLabel + ' (' + Math.round(score * 100) + '%)';
+        policyDiv.appendChild(gradeLine);
         const comparison = document.createElement('div');
         comparison.style.cssText = 'font-size: 0.85em; color: var(--text-light);';
-        const figurePosition = figureValue ? 'Supported' : 'Opposed';
-        const userPosition = userHasPolicy ? 'Supported' : 'Opposed';
-        const agreementText = agreement ? '✓ Agreement' : '✗ Disagreement';
-        const agreementColor = agreement ? 'var(--cat-economy)' : 'var(--accent)';
-        comparison.innerHTML = '<span style="color: ' + agreementColor + '; font-weight: 600;">' + agreementText + '</span> · ' + figure.name + ': ' + figurePosition + ' · You: ' + userPosition;
+        comparison.textContent = figure.name + ': ' + (figurePolicies.length ? figurePolicies.join('; ') : 'no endorsed option') +
+          ' · You: ' + (userPolicies.length ? userPolicies.join('; ') : 'none');
         policyDiv.appendChild(comparison);
         policyList.appendChild(policyDiv);
       });
